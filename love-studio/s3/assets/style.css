@@ -3035,3 +3035,182 @@ p {
   padding: 5px 9px;
   font-size: 11.5px;
 }
+
+/* ============================================================
+   3기 구경꾼(방청객) 창 — studio_s3/audience/chat
+   ------------------------------------------------------------
+   · 데스크톱(≥900px): 왼쪽 본채팅방 읽기 전용 | 오른쪽 구경꾼 창
+   · 모바일(<900px): 위 탭으로 본채팅방 | 🍿 구경꾼 창 전환
+   ============================================================ */
+
+/* 비공개(나이대 미공개) 구경꾼 색 */
+.badge.age.age-none {
+  background: #efe9e0;
+  border-color: #dbcfc0;
+  color: #6b5a50;
+  box-shadow: none;
+}
+.badge.age.age-none .age-dot {
+  background: rgba(107, 90, 80, 0.5);
+}
+.age-pick.age-none.on {
+  background: linear-gradient(180deg, #f3eee6, #e7dfd3);
+  border-color: #cfc1af;
+  color: #5c4c42;
+}
+.age-picks.watch-age-picks {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.watch-me {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+}
+.watch-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #8a5a12;
+  background: #ffe6ae;
+  border-radius: 999px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+.icon-btn.sm {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
+  border-radius: 9px;
+}
+
+.watch-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--paper);
+  border-bottom: 1.5px solid var(--line);
+}
+.watch-tab {
+  flex: 1;
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: #f7f1e8;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.watch-tab small {
+  font-size: 10px;
+  font-weight: 400;
+  opacity: 0.8;
+  margin-left: 2px;
+}
+.watch-tab.on {
+  background: var(--pink-soft);
+  color: var(--pink-deep);
+}
+
+.watch-scroll {
+  overflow: hidden;
+}
+.watch-cols {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.watch-pane {
+  display: none;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.watch-pane.active {
+  display: flex;
+}
+.pane-head {
+  flex: 0 0 auto;
+  padding: 14px 14px 8px;
+  background: var(--cream);
+  border-bottom: 1.5px dashed var(--line);
+}
+.pane-head .section-head {
+  margin: 0 0 5px;
+}
+.pane-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.pane-msgs {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.pane-lounge .pane-msgs .ann-stack {
+  margin-bottom: 0;
+}
+.watch-composer {
+  position: static;
+  flex: 0 0 auto;
+}
+
+body.watching .app {
+  padding: 0;
+  align-items: stretch;
+}
+body.watching .phone {
+  max-width: 480px;
+  height: 100dvh;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* 넓은 화면: 본채팅방(읽기) + 구경꾼 창(채팅) 2단 */
+@media (min-width: 900px) {
+  body.watching .app {
+    padding: 14px 0;
+    align-items: center;
+  }
+  body.watching .phone {
+    max-width: 1120px;
+    width: 100%;
+    height: calc(100dvh - 28px);
+    border: 3px solid var(--ink);
+    border-radius: 30px;
+    box-shadow: 10px 12px 0 rgba(58, 46, 42, 0.16);
+  }
+  body.watching .watch-tabs {
+    display: none;
+  }
+  .watch-pane {
+    display: flex;
+  }
+  .watch-pane.pane-lounge {
+    border-right: 2px dashed var(--line);
+  }
+}
+
+@media (max-width: 400px) {
+  .age-picks.watch-age-picks {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .watch-tab {
+    font-size: 11.5px;
+  }
+  .watch-tag {
+    display: none;
+  }
+}

@@ -48,13 +48,15 @@ import {
   liveInviteText,
   applyUrl,
   applyInviteText,
+  watchUrl,
+  watchInviteText,
   inviteCode,
   inviteUrl,
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=2';
-import { createStore, demoTemplate } from './store.js?v=2';
+} from './data.js?v=3';
+import { createStore, demoTemplate } from './store.js?v=3';
 import {
   computeMatches,
   tallyVotes,
@@ -63,7 +65,7 @@ import {
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=2';
+} from './matching.js?v=3';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -102,6 +104,7 @@ function freshEntry() {
     code: '',
     form: { side: 'm', nick: '', ageBand: '', year: '', intro: '', pin: '' },
     recover: { pid: '', pin: '' },
+    watch: { nick: '', ageBand: 'none' },
   };
 }
 
@@ -124,6 +127,7 @@ const S = {
     rooms: {},
     results: null,
     applications: {},
+    audienceChat: {},
     myVote: null,
     dmMine: {},
     dmAll: {},
@@ -133,7 +137,9 @@ const S = {
   hostTab: 'control',
   chat: null,
   entry: freshEntry(),
-  drafts: { lounge: '', chat: '', ann: '' },
+  drafts: { lounge: '', chat: '', ann: '', watch: '' },
+  watchTab: 'lounge', // 구경꾼 모바일 전환 탭 (lounge | audience)
+  watchNear: { lounge: true, audience: true },
   pendingImg: null, // 사회자가 라운지에 붙일 사진(압축된 Data URL) — 전송 전 미리보기용
   replyTo: null, // 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
   scrollTo: null,
@@ -223,6 +229,23 @@ async function boot() {
     return;
   }
 
+  // 구경꾼(방청객) 전용 링크: ?live=1&watch=1 또는 ?watch=1
+  // 닉네임만 있으면 PIN·신청서 없이 바로 들어와요 (이 기기에 기억)
+  if (params.has('watch')) {
+    const prof = loadWatchProfile();
+    if (prof && prof.nick) {
+      login({ role: 'audience', aid: prof.aid || makeAid(), nick: prof.nick, ageBand: prof.ageBand || 'none' });
+      return;
+    }
+    S.entry.step = 'watch';
+    S.entry.watch = {
+      nick: prof ? prof.nick || '' : '',
+      ageBand: prof ? prof.ageBand || 'none' : 'none',
+    };
+    render();
+    return;
+  }
+
   if (saved && validMe(saved)) {
     login(saved, { silent: true });
     return;
@@ -289,7 +312,47 @@ function clearMe() {
   } catch (_) {}
 }
 
+/* 구경꾼 프로필은 참가자 저장소(ls.s3.me)와 따로, 이 기기에만 기억해요 */
+function loadWatchProfile() {
+  try {
+    const raw = localStorage.getItem('ls.s3.watch');
+    const v = raw ? JSON.parse(raw) : null;
+    return v && typeof v === 'object' ? v : null;
+  } catch (_) {
+    return null;
+  }
+}
+function saveWatchProfile(prof) {
+  try {
+    localStorage.setItem('ls.s3.watch', JSON.stringify(prof));
+  } catch (_) {}
+}
+function clearWatchProfile() {
+  try {
+    localStorage.removeItem('ls.s3.watch');
+  } catch (_) {}
+}
+function makeAid() {
+  return `a-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 function login(me, opts = {}) {
+  // 구경꾼은 참가자/사회자 세션(ls.s3.me)과 따로 움직입니다
+  if (me && me.role === 'audience') {
+    S.me = me;
+    S.joinedAt = Date.now();
+    S.chat = null;
+    S.pendingImg = null;
+    S.replyTo = null;
+    S.watchTab = 'lounge';
+    S.watchNear = { lounge: true, audience: true };
+    S.scrollTo = 0;
+    saveWatchProfile({ aid: me.aid, nick: me.nick, ageBand: me.ageBand || 'none' });
+    subscribeFor(me);
+    render();
+    return;
+  }
+
   S.me = me;
   S.joinedAt = Date.now();
   S.chat = null;
@@ -317,6 +380,23 @@ function login(me, opts = {}) {
 }
 
 function logout() {
+  if (S.me && S.me.role === 'audience') {
+    S.me = null;
+    S.chat = null;
+    S.pendingImg = null;
+    S.replyTo = null;
+    closePhoto();
+    const prof = loadWatchProfile();
+    S.entry = freshEntry();
+    S.entry.step = 'watch';
+    S.entry.watch = {
+      nick: prof ? prof.nick || '' : '',
+      ageBand: prof ? prof.ageBand || 'none' : 'none',
+    };
+    closeModal();
+    render();
+    return;
+  }
   const wasPid = S.me && S.me.role === 'participant' ? S.me.pid : null;
   stopPresence();
   unsubAll();
@@ -396,6 +476,7 @@ function unsubAll() {
   S.data.rooms = {};
   S.data.results = null;
   S.data.applications = {};
+  S.data.audienceChat = {};
   S.data.myVote = null;
   S.data.dmMine = {};
   S.data.dmAll = {};
@@ -424,6 +505,15 @@ function subscribeFor(me) {
     },
     { silent: true }
   );
+
+  if (me.role === 'audience') {
+    // 구경꾼은 본채팅방·공지·구경꾼 창만 읽어요 (투표·1:1·매칭방은 구독하지 않음)
+    sub('audience/chat', (v) => {
+      S.data.audienceChat = v || {};
+    });
+    return;
+  }
+
   sub('rooms', (v) => {
     S.data.rooms = v || {};
   });
@@ -441,6 +531,10 @@ function subscribeFor(me) {
     // 3기 신청서 (studio_s3/applications) — 사회자만 실시간으로 봅니다
     sub('applications', (v) => {
       S.data.applications = v || {};
+    });
+    // 구경꾼 창 (studio_s3/audience/chat) — 본채팅방과 완전히 분리
+    sub('audience/chat', (v) => {
+      S.data.audienceChat = v || {};
     });
   } else {
     sub(`votes/${me.pid}`, (v) => {
@@ -501,6 +595,9 @@ function scheduleRender() {
 function render() {
   const screen = $('#screen');
   if (!screen) return;
+  try {
+    document.body.classList.toggle('watching', !!(S.me && S.me.role === 'audience'));
+  } catch (_) {}
   if (!S.ready) {
     screen.innerHTML = loadingScreen();
     return;
@@ -525,14 +622,21 @@ function render() {
   screen.innerHTML = S.chat ? chatScreen() : mainScreen();
   bindChart();
   growChatInput(document.getElementById('loungeInput'));
+  growChatInput(document.getElementById('watchInput'));
 
-  const nextScroll = $('#scroll');
-  if (nextScroll) {
-    if (S.scrollTo === 'bottom' || stick) nextScroll.scrollTop = nextScroll.scrollHeight;
-    else if (typeof S.scrollTo === 'number') nextScroll.scrollTop = S.scrollTo;
-    else nextScroll.scrollTop = oldTop;
+  if (S.me.role === 'audience') {
+    // 구경꾼 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
+    stickWatchPanes();
+    S.scrollTo = null;
+  } else {
+    const nextScroll = $('#scroll');
+    if (nextScroll) {
+      if (S.scrollTo === 'bottom' || stick) nextScroll.scrollTop = nextScroll.scrollHeight;
+      else if (typeof S.scrollTo === 'number') nextScroll.scrollTop = S.scrollTo;
+      else nextScroll.scrollTop = oldTop;
+    }
+    S.scrollTo = null;
   }
-  S.scrollTo = null;
 
   if (activeId) {
     const el = document.getElementById(activeId);
@@ -577,12 +681,13 @@ function nameAge(pid, text) {
 }
 
 /** 라운지·채팅 상단 나이대 컬러 범례 */
-function ageLegend(cls = '') {
+function ageLegend(cls = '', withPrivate = false) {
   return `<div class="age-legend ${cls}" role="note" aria-label="나이대 색상 안내">
     <span class="al-title">나이대</span>
     ${AGE_BANDS.map(
       (b) => `<span class="badge age ${b.cls} sm"><i class="age-dot"></i>${esc(b.label)}</span>`
     ).join('')}
+    ${withPrivate ? '<span class="badge age age-none sm"><i class="age-dot"></i>비공개</span>' : ''}
     <span class="al-note">닉네임 색으로 나이대를 알아봐요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드</span>
   </div>`;
 }
@@ -598,6 +703,7 @@ function entryScreen() {
 
   if (e.step === 'form') return joinFormScreen(modeBadge);
   if (e.step === 'recover') return recoverScreen(modeBadge);
+  if (e.step === 'watch') return watchJoinScreen(modeBadge);
   if (e.step === 'host') return hostPinScreen();
   return startScreen(modeBadge);
 }
@@ -612,6 +718,7 @@ function startScreen(modeBadge) {
     <div class="entry-card ticket">
       <button class="btn primary block" data-act="entry-go-form">💌 참가자로 입장</button>
       <button class="btn ghost block" data-act="entry-go-recover">🎟 초대 코드 · 번호 + PIN으로 입장</button>
+      <button class="btn ghost block" data-act="entry-go-watch">🍿 구경꾼으로 입장</button>
       <button class="btn ghost block" data-act="entry-go-host">🎤 사회자로 입장</button>
       <a class="link-btn" href="apply/">📝 3기 신청서 쓰러 가기</a>
     </div>
@@ -727,6 +834,42 @@ function recoverScreen(modeBadge) {
   </div>`;
 }
 
+function watchJoinScreen(modeBadge) {
+  const w = S.entry.watch;
+  const key = ['20', '30', '40', '50'].includes(w.ageBand) ? w.ageBand : 'none';
+  const badgeCls = key === 'none' ? 'age-none' : `age-${key}`;
+  const pick = (bandKey, label, cls) =>
+    `<button type="button" class="age-pick ${cls} ${key === bandKey ? 'on' : ''}" data-act="watch-age" data-band="${bandKey}" aria-pressed="${key === bandKey}">${esc(label)}</button>`;
+  return `<div class="entry">
+    <div class="entry-bar">
+      <button class="icon-btn" data-act="entry-back" aria-label="뒤로">←</button>
+      <h2>🍿 구경꾼 입장</h2>
+      <span class="spacer"></span>
+    </div>
+    <p class="pin-guide">닉네임만 적으면 바로 입장!<br><small>본채팅방은 읽기만 돼요 · 구경꾼들끼리 따로 수다 떨 수 있어요</small></p>
+    <form class="join-form ticket" data-form="watch-join" novalidate>
+      <div class="jf-row">
+        <label class="jf-label" for="wNick">닉네임 <small>구경꾼 창에 이 이름으로 보여요</small></label>
+        <input id="wNick" class="text-input" type="text" maxlength="10" placeholder="예: 옆집구경꾼" autocomplete="off" value="${esc(w.nick)}">
+      </div>
+      <div class="jf-row">
+        <span class="jf-label">나이대 <small>선택 · 닉네임 색으로 보여요 (안 골라도 돼요)</small></span>
+        <div class="age-picks watch-age-picks">
+          ${AGE_BANDS.map((b) => pick(b.key, b.label, b.cls)).join('')}
+          ${pick('none', '비공개', 'age-none')}
+        </div>
+        <div class="jf-preview">
+          <span class="muted">미리보기</span>
+          <span class="badge age ${badgeCls} sm"><i class="age-dot"></i>${esc(w.nick.trim() || '구경꾼')}</span>
+        </div>
+      </div>
+      ${S.entry.error ? `<p class="pin-error">${esc(S.entry.error)}</p>` : ''}
+      <button class="btn primary block" type="submit">🍿 구경 시작하기</button>
+    </form>
+    <p class="entry-foot">${modeBadge} <span>구경꾼은 본채팅방에 글을 쓰거나 사랑의 작대기 투표를 할 수 없어요</span></p>
+  </div>`;
+}
+
 function hostPinScreen() {
   const e = S.entry;
   const value = e.hostPin || '';
@@ -756,6 +899,7 @@ function hostPinScreen() {
 /* ---------------- 메인 화면 ---------------- */
 
 function mainScreen() {
+  if (S.me.role === 'audience') return audienceScreen();
   const isHost = S.me.role === 'host';
   const r = roundByIdSafe(S.data.status.round);
   return `
@@ -808,6 +952,7 @@ function tabbar() {
     ? [
         ['control', '🎬', '진행'],
         ['lounge', '💬', '라운지'],
+        ['watch', '🍿', '구경꾼'],
         ['roster', '🧑‍🤝‍🧑', '명단'],
         ['apply', '📝', '신청서'],
         ['vote', '💘', '투표'],
@@ -888,6 +1033,132 @@ function myRoom() {
   return { roomId, ...v, partner: v.a === S.me.pid ? v.b : v.a };
 }
 
+/* ---------------- 구경꾼(방청객) 창 ----------------
+   구경꾼 대화는 studio_s3/audience/chat 에만 저장합니다.
+   본채팅방(lounge)·투표(votes)·명단(participants)과 완전히 분리돼 있고,
+   구경꾼은 본채팅방에 글을 쓰거나 투표할 수 없어요(읽기 전용).
+   · 데스크톱(넓은 화면) : 왼쪽 본채팅방(읽기) | 오른쪽 🍿 구경꾼 창(채팅) 2단
+   · 모바일(좁은 화면) : 위쪽 탭(본채팅방 | 🍿 구경꾼 창)으로 전환 */
+
+function sortedAudienceChat() {
+  return Object.entries(S.data.audienceChat || {})
+    .map(([id, m]) => ({ ...m, id }))
+    .filter((m) => m && typeof m === 'object' && m.text)
+    .sort((a, b) => (a.at || 0) - (b.at || 0))
+    .slice(-200);
+}
+
+function audienceBandClass(ageBand) {
+  return ['20', '30', '40', '50'].includes(String(ageBand)) ? `age-${ageBand}` : 'age-none';
+}
+
+function audienceBadge(m, extra = 'sm') {
+  if (m.from === 'host') return `<span class="badge host ${extra}">🎤 사회자</span>`;
+  return `<span class="badge age ${audienceBandClass(m.ageBand)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '구경꾼')}</span>`;
+}
+
+function audienceSelfBadge() {
+  return `<span class="badge age ${audienceBandClass(S.me.ageBand)} sm"><i class="age-dot"></i>${esc(S.me.nick)}</span>`;
+}
+
+function audienceBubble(m) {
+  const isHost = m.from === 'host';
+  const mine = (S.me.role === 'host' && isHost) || (S.me.role === 'audience' && m.from === S.me.aid);
+  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}">
+    <div class="msg-head">${audienceBadge(m)}</div>
+    <div class="msg-body">${esc(m.text)}</div>
+    <div class="msg-time">${fmtTime(m.at)}</div>
+  </div>`;
+}
+
+function audienceComposer(placeholder, inputId = 'watchInput') {
+  return `<form class="composer watch-composer" data-form="watch">
+    <input id="${inputId}" name="text" class="chat-input" type="text" maxlength="${MAX_MSG}"
+      placeholder="${esc(placeholder)}" autocomplete="off" value="${esc(S.drafts.watch || '')}">
+    <button class="send" type="submit" aria-label="보내기">↑</button>
+  </form>`;
+}
+
+function stickWatchPanes() {
+  document.querySelectorAll('[data-pane-msgs]').forEach((el) => {
+    const key = el.dataset.paneMsgs;
+    if (S.watchNear[key] !== false) el.scrollTop = el.scrollHeight;
+  });
+}
+
+function audienceScreen() {
+  const r = roundByIdSafe(S.data.status.round);
+  const msgs = sortedLounge();
+  const anns = sortedAnnouncements();
+  const audMsgs = sortedAudienceChat();
+  return `
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
+      <span class="watch-me">${audienceSelfBadge()}<span class="watch-tag">🍿 구경꾼</span><button class="icon-btn sm" data-act="logout" aria-label="구경꾼 나가기">✕</button></span>
+    </header>
+    <div class="stage">
+      <div class="stage-row">
+        <span class="stage-step">${r.step ? `STEP ${r.step}` : 'READY'}</span>
+        <span class="stage-label">${esc(r.label)}</span>
+        <span class="stage-live"><i></i>${S.mode === 'demo' ? '체험' : 'LIVE'}</span>
+      </div>
+      ${tickerHTML()}
+    </div>
+    <div class="watch-tabs" role="tablist" aria-label="구경꾼 화면 전환">
+      <button class="watch-tab ${S.watchTab === 'lounge' ? 'on' : ''}" data-act="watch-tab" data-tab="lounge" role="tab">📺 본채팅방 <small>읽기 전용</small></button>
+      <button class="watch-tab ${S.watchTab === 'audience' ? 'on' : ''}" data-act="watch-tab" data-tab="audience" role="tab">🍿 구경꾼 창</button>
+    </div>
+    <main class="scroll watch-scroll" id="scroll">
+      <div class="watch-cols">
+        <section class="watch-pane pane-lounge ${S.watchTab === 'lounge' ? 'active' : ''}" aria-label="본채팅방 읽기 전용">
+          <div class="pane-head">
+            <div class="section-head"><h2>전체 급벙개 라운지</h2><span class="muted">${onlineCount()}/${ROSTER.length} 접속</span></div>
+            <p class="pane-note">👀 구경꾼은 읽기만 해요 · 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
+            ${ageLegend()}
+          </div>
+          <div class="pane-msgs" data-pane-msgs="lounge">
+            ${anns.length ? annStack(anns) : ''}
+            ${msgs.length ? msgs.map((m) => msgBubble(m)).join('') : emptyState('아직 인사가 없어요', '참가자들이 인사를 남기면 여기에 바로 보여요')}
+          </div>
+        </section>
+        <section class="watch-pane pane-audience ${S.watchTab === 'audience' ? 'active' : ''}" aria-label="구경꾼 창">
+          <div class="pane-head">
+            <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted">${audMsgs.length}개</span></div>
+            <p class="pane-note">구경꾼끼리 편하게 수다 떠는 곳 · 여기서 한 말은 본채팅방에 보이지 않아요</p>
+            ${ageLegend('', true)}
+          </div>
+          <div class="pane-msgs" data-pane-msgs="audience">
+            ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}
+          </div>
+          ${audienceComposer('구경꾼 창에 한마디 남겨 보세요')}
+        </section>
+      </div>
+    </main>
+  `;
+}
+
+function hostWatchView() {
+  const msgs = sortedAudienceChat();
+  return `<section class="pad">
+    <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted">${msgs.length}개 · 구경꾼 전용</span></div>
+    <p class="section-note">구경꾼들은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요.</p>
+    <div class="roster-tools">
+      <button class="btn small primary" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
+      <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내 문구</button>
+    </div>
+    ${ageLegend('', true)}
+    <div class="quick-row">
+      ${['🍿 구경꾼 여러분 환영합니다! 편하게 구경해 주세요', '곧 결과 발표! 구경꾼 여러분도 두근두근 ✨']
+        .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
+        .join('')}
+    </div>
+  </section>
+  <section class="msgs">
+    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 대화가 없어요', '구경꾼 링크를 공유하면 여기에 바로 보여요')}
+  </section>
+  ${audienceComposer('사회자로 구경꾼 창에 말 걸기')}`;
+}
+
 /* ---------------- 참가자 화면 ---------------- */
 
 function participantView() {
@@ -960,7 +1231,7 @@ function msgBubble(m) {
     ${m.text ? `<div class="msg-body">${esc(m.text)}</div>` : ''}
     ${img ? `<div class="msg-body msg-photo"><img class="msg-img" src="${img}" alt="사회자가 보낸 사진" data-act="view-photo" loading="lazy"></div>` : ''}
     <div class="msg-foot">
-      <button class="reply-btn" type="button" data-act="reply" data-id="${esc(m.id)}" aria-label="${esc(nameOf(m.pid))}에게 답장">↩ 답장</button>
+      ${S.me.role !== 'audience' ? `<button class="reply-btn" type="button" data-act="reply" data-id="${esc(m.id)}" aria-label="${esc(nameOf(m.pid))}에게 답장">↩ 답장</button>` : ''}
       <span class="msg-time">${fmtTime(m.at)}</span>
     </div>
   </div>`;
@@ -1309,6 +1580,7 @@ function myView() {
 
 function hostView() {
   if (S.hostTab === 'lounge') return loungeView();
+  if (S.hostTab === 'watch') return hostWatchView();
   if (S.hostTab === 'roster') return rosterView();
   if (S.hostTab === 'apply') return hostApplyView();
   if (S.hostTab === 'vote') return hostVoteView();
@@ -1361,6 +1633,10 @@ function controlView() {
       <div class="btn-row">
         <button class="btn small" data-act="copy-live-url">🔗 링크 복사</button>
         <button class="btn small ghost" data-act="copy-live-text">📋 안내 문구 복사</button>
+      </div>
+      <div class="btn-row" style="margin-top:6px">
+        <button class="btn small primary" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
+        <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내</button>
       </div>
     </div>
 
@@ -1892,6 +2168,10 @@ function wireEvents() {
       S.entry.recover.pin = clean;
     } else if (el.id === 'codeInput') {
       S.entry.code = el.value;
+    } else if (el.id === 'wNick') {
+      S.entry.watch.nick = el.value;
+    } else if (el.id === 'watchInput') {
+      S.drafts.watch = el.value;
     }
   });
 
@@ -1911,9 +2191,13 @@ function wireEvents() {
   document.addEventListener(
     'scroll',
     (e) => {
-      if (e.target && e.target.id === 'scroll') {
-        const el = e.target;
+      const el = e.target;
+      if (!el) return;
+      if (el.id === 'scroll') {
         S.nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+      } else if (el.dataset && el.dataset.paneMsgs) {
+        // 구경꾼 2단 화면: 각 창이 바닥을 보고 있을 때만 새 메시지에 따라 내려가요
+        S.watchNear[el.dataset.paneMsgs] = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
       }
     },
     true
@@ -1949,6 +2233,27 @@ function handleAction(act, el, e) {
       S.entry.error = '';
       S.entry.code = '';
       S.entry.recover = { pid: ROSTER[0] ? ROSTER[0].id : '', pin: '' };
+      render();
+      break;
+    case 'entry-go-watch': {
+      const prof = loadWatchProfile();
+      S.entry.step = 'watch';
+      S.entry.error = '';
+      S.entry.watch = {
+        nick: prof ? prof.nick || '' : '',
+        ageBand: prof ? prof.ageBand || 'none' : 'none',
+      };
+      render();
+      break;
+    }
+    case 'watch-age':
+      S.entry.watch.ageBand = el.dataset.band === 'none' ? 'none' : el.dataset.band;
+      S.entry.error = '';
+      render();
+      break;
+    case 'watch-tab':
+      S.watchTab = el.dataset.tab === 'audience' ? 'audience' : 'lounge';
+      S.watchNear[S.watchTab] = true;
       render();
       break;
     case 'entry-back':
@@ -2086,6 +2391,12 @@ function handleAction(act, el, e) {
       break;
     case 'copy-apply-url':
       copyText(applyUrl(), '3기 신청서 링크 복사 완료');
+      break;
+    case 'copy-watch-url':
+      copyText(watchUrl(), '구경꾼 링크 복사 완료');
+      break;
+    case 'copy-watch-text':
+      copyText(watchInviteText(), '구경꾼 안내 문구 복사 완료');
       break;
     case 'copy-apply-text':
       copyText(applyInviteText(), '신청 안내 문구 복사 완료');
@@ -2308,6 +2619,30 @@ async function submitJoin() {
   }
 }
 
+function submitWatch() {
+  const w = S.entry.watch;
+  const nickEl = document.getElementById('wNick');
+  if (nickEl) w.nick = nickEl.value;
+  const nick = String(w.nick || '').trim().replace(/\s+/g, ' ').slice(0, 10);
+  if (!nick) {
+    S.entry.error = '구경꾼 닉네임을 적어 주세요';
+    render();
+    return;
+  }
+  const low = nick.toLowerCase();
+  if (low === 'host' || nick === '사회자' || /^사회자\b/.test(nick)) {
+    S.entry.error = '사회자는 쓸 수 없는 닉네임이에요';
+    render();
+    return;
+  }
+  const ageBand = ['20', '30', '40', '50'].includes(w.ageBand) ? w.ageBand : 'none';
+  const prof = loadWatchProfile();
+  const me = { role: 'audience', aid: (prof && prof.aid) || makeAid(), nick, ageBand };
+  S.entry.error = '';
+  login(me);
+  toast(`🍿 ${nick} 구경꾼으로 입장했어요`);
+}
+
 function submitRecover() {
   const r = S.entry.recover;
   const sel = document.getElementById('rWho');
@@ -2344,6 +2679,31 @@ async function handleSubmit(kind, form) {
   }
   if (kind === 'recover') {
     submitRecover();
+    return;
+  }
+  if (kind === 'watch-join') {
+    submitWatch();
+    return;
+  }
+  if (kind === 'watch') {
+    const winput = form.querySelector('.chat-input');
+    const wtext = (winput ? winput.value : '').trim();
+    if (!wtext || !S.me) return;
+    if (wtext.length > MAX_MSG) {
+      toast(`메시지는 ${MAX_MSG}자까지 보낼 수 있어요`);
+      return;
+    }
+    const isHost = S.me.role === 'host';
+    S.drafts.watch = '';
+    S.watchNear.audience = true;
+    await S.store.push('audience/chat', {
+      from: isHost ? 'host' : S.me.aid,
+      nick: isHost ? '사회자' : S.me.nick,
+      ageBand: isHost ? '' : S.me.ageBand || 'none',
+      text: wtext,
+      at: Date.now(),
+    });
+    render();
     return;
   }
   if (kind === 'code') {
@@ -2618,7 +2978,7 @@ function confirmReset() {
 }
 
 async function doReset() {
-  const paths = ['lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence'];
+  const paths = ['lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence', 'audience'];
   for (const p of paths) await S.store.set(p, null);
   await S.store.update('status', { round: 'waiting', updatedAt: Date.now() });
   toast('초기화했어요');
@@ -2635,7 +2995,7 @@ function confirmResetAll() {
 }
 
 async function doResetAll() {
-  const paths = ['participants', 'applications', 'counters', 'lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence'];
+  const paths = ['participants', 'applications', 'counters', 'lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence', 'audience'];
   for (const p of paths) await S.store.set(p, null);
   await S.store.update('status', { round: 'waiting', updatedAt: Date.now() });
   toast('급벙개를 전체 리셋했어요');

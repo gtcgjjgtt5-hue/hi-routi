@@ -264,6 +264,18 @@ export function applyInviteText() {
   return `💘 사랑의 스튜디오 3기 · 급벙개\n관심 있으면 아래 신청서 한 장만 써 주세요! 나이 제한 없어요 🙂\n${applyUrl()}\n\n신청서 확인하고 번호(남자 1호·여자 1호…)랑 초대 링크를 따로 보내 드려요`;
 }
 
+/* ---------------- 구경꾼(방청객) 창 ----------------
+   구경꾼은 studio_s3/audience/chat 에서만 이야기합니다.
+   본채팅방(lounge)·투표(votes)·명단(participants)은 읽기만 해요. */
+
+export function watchUrl() {
+  return `${pageBaseUrl()}?live=1&watch=1`;
+}
+
+export function watchInviteText() {
+  return `🍿 사랑의 스튜디오 3기 · 급벙개 구경꾼 창\n본채팅방은 읽기만, 구경꾼끼리 따로 수다 떨 수 있어요!\n닉네임만 적으면 바로 입장돼요\n${watchUrl()}`;
+}
+
 /* ---------------- 초대 코드 (?live=1&code=m1-1460) ----------------
    신청서에서 번호를 배정받은 사람은 [번호-PIN] 개인 초대 링크로 바로 입장. */
 

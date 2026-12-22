@@ -363,5 +363,31 @@ export function demoTemplate() {
     dm: {},
     roomChat: {},
     results: null,
+    // 구경꾼(방청객) 창 — 본채팅방(lounge)과 완전히 분리된 studio_s3/audience/chat
+    audience: {
+      chat: {
+        au1: {
+          from: 'aud-demo-1',
+          nick: '옆집구경꾼',
+          ageBand: '20',
+          text: '와 급벙개 시작한다 ㅋㅋㅋ 구경꾼 창까지 있네',
+          at: now - 1000 * 60 * 4,
+        },
+        au2: {
+          from: 'host',
+          nick: '사회자',
+          ageBand: '',
+          text: '🍿 구경꾼 여러분 환영합니다! 본채팅방은 읽기만, 여기서 편하게 수다 떠세요',
+          at: now - 1000 * 60 * 2,
+        },
+        au3: {
+          from: 'aud-demo-2',
+          nick: '구경꾼2',
+          ageBand: 'none',
+          text: '본채팅방 분위기 좋네요 ㅎㅎ 결과가 궁금해요',
+          at: now - 1000 * 60 * 1,
+        },
+      },
+    },
   };
 }
