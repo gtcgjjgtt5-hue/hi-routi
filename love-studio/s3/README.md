@@ -8,6 +8,7 @@
 | 누구 | 링크 |
 | --- | --- |
 | 참가 신청서 (DM으로 받는 링크) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s3/apply/` |
+| 🍿 방청(구경꾼) 신청서 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s3/watch-apply/` |
 | 3기 방 입장 (공통 · 현장 즉시 입장 가능) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s3/?live=1` |
 | 3기 방 입장 (번호 배정 후 개인 초대 링크) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s3/?live=1&code=m1-1460` |
 | 🍿 구경꾼(방청객) 창 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s3/?live=1&watch=1` |
@@ -31,6 +32,15 @@
 
 번호·PIN을 아는 사람은 방의 `초대 코드 · 번호 + PIN으로 입장` 화면에서도 들어올 수 있어요.
 같은 브라우저는 localStorage 에 기억되어 재접속하면 자동 입장됩니다.
+
+## 🍿 방청 신청서 — `watch-apply/`
+
+- `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s3/watch-apply/`
+- 입력: **스레드 아이디 / 닉네임**(필수) · **나이대**(20대/30대/40대/50대+/비공개, 기본 비공개) · **한 줄 응원·관전 각오**(선택, 100자).
+- 저장: Firebase `studio_s3/audience_applications` (참가자 신청서 `studio_s3/applications`, 구경꾼 대화 `studio_s3/audience/chat` 과 분리).
+- 같은 이름으로 다시 보내면 기존 신청서를 새 내용으로 덮어씁니다.
+- 완료 화면: 구경꾼 안내(본채팅방 읽기 전용, 구경꾼 창에서 수다, 닉네임만 정하면 PIN 없이 바로 입장) + `🍿 지금 구경꾼으로 입장` 버튼(`../?live=1&watch=1`). 방청 신청서는 접수·확인용이고, 구경꾼 창은 링크만 있으면 바로 입장됩니다.
+- 사회자 화면 **🍿 구경꾼** 탭에 방청 신청서 접수 목록(이름·나이대·응원 한마디·시각)이 바로 보이고, 방청 신청서 링크·안내 문구를 복사할 수 있어요. **📝 신청서** 탭에서도 구경꾼 탭으로 바로 갈 수 있습니다.
 
 ## 🍿 구경꾼(방청객) 창 — `?live=1&watch=1`
 
@@ -60,13 +70,14 @@
 ## Firebase 경로 (3기 전용)
 
 ```
-studio_s3/applications        ← 3기 신청서 (스레드 아이디 포함, 여기에만 저장)
-studio_s3/participants        ← 입장·배정된 참가자 (닉네임·나이대·PIN·번호·소개·handle)
-studio_s3/counters            ← 성별별 마지막 번호 (m / w)
+studio_s3/applications          ← 3기 참가 신청서 (스레드 아이디 포함, 여기에만 저장)
+studio_s3/audience_applications ← 🍿 방청 신청서 (참가자 신청서와 분리)
+studio_s3/participants          ← 입장·배정된 참가자 (닉네임·나이대·PIN·번호·소개·handle)
+studio_s3/counters              ← 성별별 마지막 번호 (m / w)
 studio_s3/status
 studio_s3/announcements
 studio_s3/lounge
-studio_s3/audience/chat       ← 🍿 구경꾼 창 대화 (본채팅방과 완전 분리)
+studio_s3/audience/chat         ← 🍿 구경꾼 창 대화 (본채팅방과 완전 분리)
 studio_s3/votes
 studio_s3/rooms
 studio_s3/results
@@ -92,8 +103,8 @@ studio_s3/presence
 
 ## 초기화
 
-- `대화·투표·매칭 초기화`: `studio_s3` 안의 대화·공지·투표·매칭방만 지움 (참가자·번호·신청서는 유지)
-- `급벙개 전체 리셋 (참가자·번호 포함)`: `participants`·`applications`·`counters` 포함 전부 지움
+- `대화·투표·매칭 초기화`: `studio_s3` 안의 대화·공지·투표·매칭방·구경꾼 창만 지움 (참가자·번호·신청서는 유지)
+- `급벙개 전체 리셋 (참가자·번호 포함)`: `participants`·`applications`·`audience_applications`·`counters` 포함 전부 지움
 
 ## 배포
 

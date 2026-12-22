@@ -12,7 +12,7 @@ import {
   ageKeyOf,
   ageColorOf,
   ageInkOf,
-} from './data.js?v=3';
+} from './data.js?v=4';
 
 /** 투표 원본을 안전한 형태로 */
 export function normalizeVote(raw) {

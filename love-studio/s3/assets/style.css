@@ -3214,3 +3214,42 @@ body.watching .phone {
     display: none;
   }
 }
+
+/* 사회자 🍿 구경꾼 탭 — 방청 신청서 목록 (studio_s3/audience_applications) */
+.watch-apps {
+  padding: 6px 12px;
+}
+.watch-app-row {
+  padding: 9px 0;
+  border-bottom: 1px dashed #ecdccb;
+}
+.watch-app-row:last-child {
+  border-bottom: 0;
+}
+.watch-app-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.watch-app-age {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.watch-app-when {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.watch-app-cheer {
+  margin-top: 5px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.watch-chat-head {
+  padding-top: 2px;
+  padding-bottom: 0;
+}

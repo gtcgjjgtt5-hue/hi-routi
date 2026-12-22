@@ -276,6 +276,15 @@ export function watchInviteText() {
   return `🍿 사랑의 스튜디오 3기 · 급벙개 구경꾼 창\n본채팅방은 읽기만, 구경꾼끼리 따로 수다 떨 수 있어요!\n닉네임만 적으면 바로 입장돼요\n${watchUrl()}`;
 }
 
+/** 방청(구경꾼) 신청서 링크 — /love-studio/s3/watch-apply/ */
+export function watchApplyUrl() {
+  return `${pageBaseUrl()}watch-apply/`;
+}
+
+export function watchApplyInviteText() {
+  return `🍿 사랑의 스튜디오 3기 · 급벙개 방청 신청서\n본채팅방은 읽기만, 구경꾼끼리 수다 떠는 방청석으로 초대할게요!\n관심 있으면 아래 방청 신청서 한 장만 써 주세요\n${watchApplyUrl()}`;
+}
+
 /* ---------------- 초대 코드 (?live=1&code=m1-1460) ----------------
    신청서에서 번호를 배정받은 사람은 [번호-PIN] 개인 초대 링크로 바로 입장. */
 

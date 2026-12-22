@@ -50,13 +50,15 @@ import {
   applyInviteText,
   watchUrl,
   watchInviteText,
+  watchApplyUrl,
+  watchApplyInviteText,
   inviteCode,
   inviteUrl,
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=3';
-import { createStore, demoTemplate } from './store.js?v=3';
+} from './data.js?v=4';
+import { createStore, demoTemplate } from './store.js?v=4';
 import {
   computeMatches,
   tallyVotes,
@@ -65,7 +67,7 @@ import {
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=3';
+} from './matching.js?v=4';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -127,6 +129,7 @@ const S = {
     rooms: {},
     results: null,
     applications: {},
+    audienceApps: {},
     audienceChat: {},
     myVote: null,
     dmMine: {},
@@ -476,6 +479,7 @@ function unsubAll() {
   S.data.rooms = {};
   S.data.results = null;
   S.data.applications = {};
+  S.data.audienceApps = {};
   S.data.audienceChat = {};
   S.data.myVote = null;
   S.data.dmMine = {};
@@ -535,6 +539,10 @@ function subscribeFor(me) {
     // 구경꾼 창 (studio_s3/audience/chat) — 본채팅방과 완전히 분리
     sub('audience/chat', (v) => {
       S.data.audienceChat = v || {};
+    });
+    // 방청 신청서 (studio_s3/audience_applications) — 참가자 신청서와 분리
+    sub('audience_applications', (v) => {
+      S.data.audienceApps = v || {};
     });
   } else {
     sub(`votes/${me.pid}`, (v) => {
@@ -866,6 +874,7 @@ function watchJoinScreen(modeBadge) {
       ${S.entry.error ? `<p class="pin-error">${esc(S.entry.error)}</p>` : ''}
       <button class="btn primary block" type="submit">🍿 구경 시작하기</button>
     </form>
+    <a class="link-btn" href="watch-apply/">📝 방청 신청서 쓰러 가기</a>
     <p class="entry-foot">${modeBadge} <span>구경꾼은 본채팅방에 글을 쓰거나 사랑의 작대기 투표를 할 수 없어요</span></p>
   </div>`;
 }
@@ -1137,15 +1146,48 @@ function audienceScreen() {
   `;
 }
 
+function sortedAudienceApps() {
+  return Object.entries(S.data.audienceApps || {})
+    .map(([id, a]) => ({ ...a, id }))
+    .filter((a) => a && a.name)
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+function audienceAppRow(a) {
+  const isNone = !['20', '30', '40', '50'].includes(String(a.ageBand));
+  const cls = isNone ? 'age-none' : ageClassForBand(String(a.ageBand));
+  const label = isNone ? '비공개' : ageLabelForBand(String(a.ageBand));
+  return `<div class="watch-app-row">
+    <div class="watch-app-top">
+      <span class="badge age ${cls} sm"><i class="age-dot"></i>${esc(a.name)}</span>
+      <span class="watch-app-age">${esc(label)}</span>
+      <span class="watch-app-when">${agoLabel(a.at)}</span>
+    </div>
+    ${a.cheer ? `<p class="watch-app-cheer">${esc(a.cheer)}</p>` : ''}
+  </div>`;
+}
+
 function hostWatchView() {
   const msgs = sortedAudienceChat();
+  const apps = sortedAudienceApps();
   return `<section class="pad">
-    <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted">${msgs.length}개 · 구경꾼 전용</span></div>
-    <p class="section-note">구경꾼들은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요.</p>
+    <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted">${apps.length}명 접수</span></div>
+    <p class="section-note">방청 신청서는 <code>studio_s3/audience_applications</code> 로 따로 들어와요. 구경꾼 창은 <b>닉네임만 정하면 PIN 없이 바로 입장</b>이라, 신청서를 낸 분에게 구경꾼 링크를 보내 주면 돼요.</p>
     <div class="roster-tools">
-      <button class="btn small primary" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
+      <button class="btn small primary" data-act="copy-watch-apply-url">📝 방청 신청서 링크 복사</button>
+      <button class="btn small ghost" data-act="copy-watch-apply-text">📋 방청 안내 문구 복사</button>
+      <button class="btn small ghost" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
       <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내 문구</button>
     </div>
+    ${
+      apps.length
+        ? `<div class="card watch-apps">${apps.map((a) => audienceAppRow(a)).join('')}</div>`
+        : `<div class="card"><p class="muted">아직 방청 신청서가 없어요. 방청 신청서 링크를 공유해 보세요.</p></div>`
+    }
+  </section>
+  <section class="pad watch-chat-head">
+    <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted">${msgs.length}개 · 구경꾼 전용</span></div>
+    <p class="section-note">구경꾼들은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요.</p>
     ${ageLegend('', true)}
     <div class="quick-row">
       ${['🍿 구경꾼 여러분 환영합니다! 편하게 구경해 주세요', '곧 결과 발표! 구경꾼 여러분도 두근두근 ✨']
@@ -1638,6 +1680,10 @@ function controlView() {
         <button class="btn small primary" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
         <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내</button>
       </div>
+      <div class="btn-row" style="margin-top:6px">
+        <button class="btn small ghost" data-act="copy-watch-apply-url">📝 방청 신청서 링크 복사</button>
+        <button class="btn small ghost" data-act="copy-watch-apply-text">📋 방청 안내 문구</button>
+      </div>
     </div>
 
     <div class="stepper">
@@ -1710,6 +1756,7 @@ function rosterView() {
         (b) => `<span class="badge age ${b.cls} sm"><i class="age-dot"></i>${esc(b.label)} ${counts[b.key]}명</span>`
       ).join('')}
     </div>
+    <button class="btn small ghost block" data-act="host-tab" data-tab="watch" style="margin-bottom:10px">🍿 방청 신청서 ${sortedAudienceApps().length}명 · 구경꾼 탭에서 보기</button>
 
     ${MEN.length ? `<div class="app-group-head"><span>🩵 남자</span><b>${MEN.length}명</b></div>${MEN.map((p) => rosterCard(p)).join('')}` : ''}
     ${WOMEN.length ? `<div class="app-group-head"><span>🤍 여자</span><b>${WOMEN.length}명</b></div>${WOMEN.map((p) => rosterCard(p)).join('')}` : ''}
@@ -2398,6 +2445,12 @@ function handleAction(act, el, e) {
     case 'copy-watch-text':
       copyText(watchInviteText(), '구경꾼 안내 문구 복사 완료');
       break;
+    case 'copy-watch-apply-url':
+      copyText(watchApplyUrl(), '방청 신청서 링크 복사 완료');
+      break;
+    case 'copy-watch-apply-text':
+      copyText(watchApplyInviteText(), '방청 안내 문구 복사 완료');
+      break;
     case 'copy-apply-text':
       copyText(applyInviteText(), '신청 안내 문구 복사 완료');
       break;
@@ -2995,7 +3048,7 @@ function confirmResetAll() {
 }
 
 async function doResetAll() {
-  const paths = ['participants', 'applications', 'counters', 'lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence', 'audience'];
+  const paths = ['participants', 'applications', 'audience_applications', 'counters', 'lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence', 'audience'];
   for (const p of paths) await S.store.set(p, null);
   await S.store.update('status', { round: 'waiting', updatedAt: Date.now() });
   toast('급벙개를 전체 리셋했어요');
