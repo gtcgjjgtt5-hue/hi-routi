@@ -1286,7 +1286,7 @@ function msgBubble(m) {
 
 /** 답장 말풍선 위에 붙는 인용 블록 — 탭하면 원본으로 이동 */
 function replyQuote(rq) {
-  const who = rq.sender || (rq.pid ? nameOf(rq.pid) : '알 수 없음');
+  const who = rq.pid ? nameOf(rq.pid) : rq.sender || '알 수 없음';
   const target = rq.id ? ` data-target="${esc(rq.id)}"` : '';
   const cls = rq.pid ? ageClassOf(rq.pid) : 'age-50';
   return `<button class="msg-quote" type="button" data-act="jump-msg"${target} aria-label="${esc(who)}의 원래 메시지 보기">
@@ -1342,7 +1342,7 @@ function composer(kind, placeholder, inputId, opts = {}) {
 
 /** 라운지 입력창 위 답장 대상 취소 바 — "↩ 남자 3호에게 답장: 원문…" */
 function replyBar(reply) {
-  const who = reply.sender || (reply.pid ? nameOf(reply.pid) : '알 수 없음');
+  const who = reply.pid ? nameOf(reply.pid) : reply.sender || '알 수 없음';
   const cls = reply.pid ? ageClassOf(reply.pid) : 'age-50';
   return `<div class="composer-reply">
     <span class="cr-icon" aria-hidden="true">↩</span>
