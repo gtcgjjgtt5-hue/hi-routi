@@ -1149,7 +1149,7 @@ function audienceScreen() {
 function sortedAudienceApps() {
   return Object.entries(S.data.audienceApps || {})
     .map(([id, a]) => ({ ...a, id }))
-    .filter((a) => a && a.name)
+    .filter((a) => a && (a.handle || a.name))
     .sort((a, b) => (b.at || 0) - (a.at || 0));
 }
 
@@ -1157,9 +1157,14 @@ function audienceAppRow(a) {
   const isNone = !['20', '30', '40', '50'].includes(String(a.ageBand));
   const cls = isNone ? 'age-none' : ageClassForBand(String(a.ageBand));
   const label = isNone ? '비공개' : ageLabelForBand(String(a.ageBand));
+  // 새 신청서는 스레드 아이디(handle) + 성별(side), 예전 신청서는 name 뿐일 수 있어요
+  const handle = String(a.handle || a.name || '').replace(/^@+/, '');
+  const shown = a.handle ? `@${handle}` : handle;
+  const side = a.side === 'm' || a.side === 'w' ? a.side : '';
   return `<div class="watch-app-row">
     <div class="watch-app-top">
-      <span class="badge age ${cls} sm"><i class="age-dot"></i>${esc(a.name)}</span>
+      <span class="badge age ${cls} sm"><i class="age-dot"></i>${esc(shown)}</span>
+      ${side ? `<span class="badge ${side} sm">${side === 'w' ? '여자' : '남자'}</span>` : ''}
       <span class="watch-app-age">${esc(label)}</span>
       <span class="watch-app-when">${agoLabel(a.at)}</span>
     </div>

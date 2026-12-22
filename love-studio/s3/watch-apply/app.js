@@ -5,7 +5,9 @@
      (참가자 신청서 studio_s3/applications, 구경꾼 대화
       studio_s3/audience/chat 과 완전히 분리)
    · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
-   · 가볍게: 스레드 아이디/닉네임 + 나이대(선택) + 한 줄 응원·관전 각오(선택)
+   · 스레드 아이디(handle, 필수 · @ 없이) + 성별(side: m/w, 필수)
+     + 나이대(선택) + 한 줄 응원·관전 각오(선택)
+   · 비계정·닉네임만 적는 신청은 받지 않아요 (스레드 아이디 검증)
    ============================================================ */
 
 import { createStore } from '../js/store.js?v=4';
@@ -18,6 +20,8 @@ const esc = (v) =>
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const MAIN = $('#watchApplyMain');
+
+const HANDLE_HINT = '닉네임 말고 스레드 아이디를 적어 주세요 · 사회자가 확인할 때 써요';
 
 let store = null;
 let submitting = false;
@@ -43,14 +47,34 @@ async function boot() {
 
 /* ---------------- 입력값 도우미 ---------------- */
 
-function normalizeName(raw) {
+function normalizeHandle(raw) {
   return String(raw == null ? '' : raw)
     .trim()
-    .replace(/\s+/g, '')
     .replace(/^@+/, '');
 }
-function isValidName(name) {
-  return /^[0-9A-Za-z가-힣._-]{2,30}$/.test(String(name || ''));
+function isValidHandle(handle) {
+  return /^(?=.*[A-Za-z0-9])[A-Za-z0-9._]{2,30}$/.test(String(handle || ''));
+}
+function sideLabelOf(side) {
+  return side === 'w' ? '여자' : '남자';
+}
+
+function sideChoices() {
+  const all = [
+    { value: 'm', label: '🩵 남자', cls: 'blue' },
+    { value: 'w', label: '🤍 여자', cls: '' },
+  ];
+  return `<div class="choice-row two" id="sideChoices">
+    ${all
+      .map(
+        (o) =>
+          `<label class="choice">
+            <input type="radio" name="side" value="${o.value}">
+            <span class="${o.cls}">${esc(o.label)}</span>
+          </label>`
+      )
+      .join('')}
+  </div>`;
 }
 
 /* ---------------- 폼 ---------------- */
@@ -86,10 +110,16 @@ function renderForm() {
       <div class="apply-card-head"><span class="num">1</span><h2>방청 신청</h2><span class="opt">10초면 끝</span></div>
 
       <div class="field">
-        <label for="f-name">스레드 아이디 / 닉네임 <span class="req">필수</span></label>
-        <input class="apply-input" id="f-name" name="name" type="text" inputmode="text" autocomplete="off"
-          autocapitalize="off" spellcheck="false" maxlength="31" placeholder="예: kimmalgug 또는 옆집구경꾼 (앞에 @는 빼도 돼요)">
-        <div class="field-msg" id="msg-name">구경꾼 창에서 이 이름으로 보여요 · 사회자가 확인할 때도 써요</div>
+        <label for="f-handle">스레드 아이디 <span class="req">(@없이 입력 · 필수)</span></label>
+        <input class="apply-input" id="f-handle" name="handle" type="text" inputmode="text" autocomplete="off"
+          autocapitalize="off" spellcheck="false" maxlength="31" placeholder="예: kimmalgug (앞에 @는 빼도 돼요)">
+        <div class="field-msg" id="msg-handle">${HANDLE_HINT}</div>
+      </div>
+
+      <div class="field">
+        <div class="field-label">성별 <span class="req">필수</span></div>
+        ${sideChoices()}
+        <div class="field-msg" id="msg-side"></div>
       </div>
 
       <div class="field watch-age-row">
@@ -124,11 +154,18 @@ function bindForm() {
   if (!form) return;
   form.addEventListener('submit', onSubmit);
 
-  const name = $('#f-name');
-  name.addEventListener('input', (e) => {
+  const handle = $('#f-handle');
+  handle.addEventListener('input', (e) => {
     e.target.value = e.target.value.replace(/^\s*@+/, '');
     e.target.classList.remove('invalid');
-    setMsg('name', '구경꾼 창에서 이 이름으로 보여요 · 사회자가 확인할 때도 써요');
+    setMsg('handle', HANDLE_HINT);
+  });
+  form.querySelectorAll('input[name="side"]').forEach((el) => {
+    el.addEventListener('change', () => {
+      const row = $('#sideChoices');
+      if (row) row.classList.remove('invalid');
+      setMsg('side', '');
+    });
   });
   form.querySelectorAll('input[name="ageBand"]').forEach((el) => {
     el.addEventListener('change', () => setMsg('age', ''));
@@ -149,7 +186,8 @@ function readForm() {
   const data = new FormData(form);
   const get = (k) => String(data.get(k) == null ? '' : data.get(k)).trim();
   return {
-    name: normalizeName(get('name')),
+    handle: normalizeHandle(get('handle')),
+    side: get('side'),
     ageBand: get('ageBand') || 'none',
     cheer: get('cheer').slice(0, 100),
   };
@@ -159,13 +197,22 @@ function validate(v) {
   const errors = [];
   const mark = (key, msg) => {
     errors.push(msg);
+    if (key === 'side') {
+      const row = $('#sideChoices');
+      if (row) row.classList.add('invalid');
+      setMsg('side', msg);
+      return;
+    }
     const input = $(`#f-${key}`);
     if (input) input.classList.add('invalid');
     setMsg(key, msg);
   };
 
-  if (!v.name) mark('name', '스레드 아이디나 닉네임을 적어 주세요');
-  else if (!isValidName(v.name)) mark('name', '2~30자로 적어 주세요 (영문·한글·숫자·._- 만, 띄어쓰기 없이)');
+  if (!v.handle) mark('handle', '스레드 아이디를 적어 주세요 (@ 없이, 닉네임은 안 돼요)');
+  else if (!isValidHandle(v.handle))
+    mark('handle', '스레드 아이디는 영문·숫자·밑줄(_)·마침표(.)만, 띄어쓰기 없이 2~30자로 적어 주세요');
+
+  if (v.side !== 'm' && v.side !== 'w') mark('side', '성별을 골라 주세요 (남자 / 여자)');
 
   return errors;
 }
@@ -177,13 +224,14 @@ async function onSubmit(e) {
 
   const form = $('#watchApplyForm');
   form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
-  setMsg('name', '구경꾼 창에서 이 이름으로 보여요 · 사회자가 확인할 때도 써요');
+  setMsg('handle', HANDLE_HINT);
+  setMsg('side', '');
 
   const raw = readForm();
   const errors = validate(raw);
   if (errors.length) {
     showFormError(errors[0]);
-    const first = $('.apply-input.invalid');
+    const first = $('.apply-input.invalid, .choice-row.invalid');
     if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
@@ -197,12 +245,15 @@ async function onSubmit(e) {
 
   try {
     const apps = (await store.get(APPLY_PATH)) || {};
-    const key = raw.name.toLowerCase();
-    const dup = Object.entries(apps).find(([, a]) => a && normalizeName(a.name).toLowerCase() === key);
+    const key = raw.handle.toLowerCase();
+    const dup = Object.entries(apps).find(
+      ([, a]) => a && normalizeHandle(a.handle || a.name || '').toLowerCase() === key
+    );
 
     const now = Date.now();
     const record = {
-      name: raw.name,
+      handle: raw.handle,
+      side: raw.side,
       ageBand: ['20', '30', '40', '50'].includes(raw.ageBand) ? raw.ageBand : 'none',
       cheer: raw.cheer,
       at: dup ? (dup[1] && dup[1].at) || now : now,
@@ -255,19 +306,24 @@ function renderDone(rec) {
   const isNone = rec.ageBand === 'none';
   const bandCls = isNone ? 'age-none' : ageClassForBand(rec.ageBand);
   const bandLabel = isNone ? '비공개' : ageLabelForBand(rec.ageBand);
+  const side = rec.side === 'w' ? 'w' : 'm';
+  const sideLabel = sideLabelOf(rec.side);
+  const handle = normalizeHandle(rec.handle || rec.name || '');
 
   MAIN.innerHTML = `
   <section class="apply-done">
     <div class="done-mark">🍿</div>
     <h2>방청 신청 완료!</h2>
-    <p class="done-msg">${rec.updated ? '이미 신청한 이름이라 <b>내용을 새로 저장했어요</b>' : '방청 신청서가 잘 접수됐어요'}<br>이제 <b>구경꾼 창</b>으로 바로 들어가서 구경할 수 있어요</p>
+    <p class="done-msg">${rec.updated ? '이미 신청한 스레드 아이디라 <b>내용을 새로 저장했어요</b>' : '방청 신청서가 잘 접수됐어요'}<br>이제 <b>구경꾼 창</b>으로 바로 들어가서 구경할 수 있어요</p>
 
     <div class="done-badge-row">
+      <span class="badge ${side} sm">${esc(sideLabel)}</span>
       <span class="badge age ${bandCls}"><i class="age-dot"></i>${esc(bandLabel)}</span>
     </div>
 
     <div class="done-summary">
-      <div class="done-row"><span>스레드 아이디 / 닉네임</span><b>@${esc(rec.name)}</b></div>
+      <div class="done-row"><span>스레드 아이디</span><b>@${esc(handle)}</b></div>
+      <div class="done-row"><span>성별</span><b>${esc(sideLabel)}</b></div>
       <div class="done-row"><span>나이대</span><b>${esc(bandLabel)}</b></div>
       ${rec.cheer ? `<div class="done-row"><span>응원 한마디</span><b>${esc(rec.cheer)}</b></div>` : ''}
       <div class="done-row"><span>접수 시각</span><b>${esc(stamp)}</b></div>
@@ -291,6 +347,6 @@ function renderDone(rec) {
     </div>
     <code class="watch-link-code">${esc(`${location.origin}${location.pathname.replace(/watch-apply\/index\.html?$|watch-apply\/?$/, '')}?live=1&watch=1`)}</code>
 
-    <p class="done-foot">구경꾼은 닉네임만 정하면 PIN·신청서 없이 바로 입장돼요<br>내용을 고치고 싶으면 같은 이름으로 다시 보내 주세요</p>
+    <p class="done-foot">구경꾼은 닉네임만 정하면 PIN·신청서 없이 바로 입장돼요<br>내용을 고치고 싶으면 같은 스레드 아이디로 다시 보내 주세요</p>
   </section>`;
 }
