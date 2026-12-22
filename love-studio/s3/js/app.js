@@ -53,8 +53,8 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=1';
-import { createStore, demoTemplate } from './store.js?v=1';
+} from './data.js?v=2';
+import { createStore, demoTemplate } from './store.js?v=2';
 import {
   computeMatches,
   tallyVotes,
@@ -63,7 +63,7 @@ import {
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=1';
+} from './matching.js?v=2';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -1494,8 +1494,12 @@ function pendingApplications() {
   return sortedApplications().filter((a) => !a.assigned);
 }
 
+function maxNumOf(side) {
+  return rosterOf(side).reduce((m, p) => Math.max(m, p.num), 0);
+}
+
 function nextNumOf(side) {
-  return rosterOf(side).reduce((m, p) => Math.max(m, p.num), 0) + 1;
+  return maxNumOf(side) + 1;
 }
 
 function pendingListText() {
@@ -1606,7 +1610,7 @@ async function assignApplication(appId) {
       return;
     }
     const side = app.side === 'w' ? 'w' : 'm';
-    const nVal = await S.store.transaction(`counters/${side}`, (cur) => (Number(cur) || 0) + 1);
+    const nVal = await S.store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, maxNumOf(side)) + 1);
     const num = Number(nVal) || 1;
     const id = `${side}${num}`;
     const pin = makePin();
@@ -2274,7 +2278,7 @@ async function submitJoin() {
   S.entry.error = '';
   render();
   try {
-    const nVal = await S.store.transaction(`counters/${side}`, (cur) => (Number(cur) || 0) + 1);
+    const nVal = await S.store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, maxNumOf(side)) + 1);
     const num = Number(nVal) || 1;
     const id = `${side}${num}`;
     const rec = {

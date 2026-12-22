@@ -10,8 +10,8 @@
      공개 저장소(data.js 등)에는 넣지 않습니다.
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=1';
-import { AGE_BANDS, ageBandOfYear, ageClassForBand, ageLabelForBand } from '../js/data.js?v=1';
+import { createStore } from '../js/store.js?v=2';
+import { AGE_BANDS, ageBandOfYear, ageClassForBand, ageLabelForBand } from '../js/data.js?v=2';
 
 const APPLY_PATH = 'applications'; // store.js ROOT(studio_s3) 아래 경로
 

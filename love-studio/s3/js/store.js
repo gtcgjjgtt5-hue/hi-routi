@@ -330,7 +330,7 @@ export function demoTemplate() {
     status: { round: 'r1', updatedAt: now },
     announcements: {
       a1: {
-        text: '사랑의 스튜디오 3기 급벙개에 오신 걸 환영합니다 💘 사회자입니다. 닉네임 옆 색으로 나이대를 확인하고 편하게 인사 나눠 주세요!',
+        text: '3기 급벙개 환영합니다 💘 닉네임 색으로 나이대를 확인해요',
         at: now - 1000 * 60 * 12,
       },
     },
@@ -355,12 +355,6 @@ export function demoTemplate() {
         text: '저는 90년대 발라드요. 이 무드에 딱이네요 ㅎㅎ',
         at: now - 1000 * 60 * 3,
         replyTo: { id: 's3', pid: 'w2', sender: '봄날', text: '봄날이에요~ 다들 어떤 음악 좋아하세요?' },
-      },
-      s5: {
-        pid: 'host',
-        text: '📢 1부 · 자기소개 & 단체톡이 시작되었습니다',
-        at: now - 1000 * 60 * 2,
-        type: 'system',
       },
     },
     votes: {},
