@@ -3,6 +3,12 @@
    ------------------------------------------------------------
    · 저장: Firebase RTDB studio_s3/applications/{id}
      (1기 studio/..., 2기 studio_s2/... 와 완전히 분리)
+   · 신청서를 보내면 바로 번호(남자 N호·여자 N호)와 PIN을 자동 발급해
+     studio_s3/participants/{mN|wN} 에 등록하고(사회자 배정 로직과 동일한
+     스키마), 신청서에도 배정 정보를 함께 기록합니다.
+     → 완료 화면의 [지금 바로 본채팅방 입장하기]로 ?live=1&code=번호-PIN
+     개인 초대 링크에 바로 들어가요. 같은 아이디로 다시 보내면 기존 번호·PIN
+     그대로 안내합니다.
    · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
    · 나이 제한 없음 — 출생연도는 선택, 나이대(20대/30대/40대/50대+)는
      버튼으로 바로 고를 수 있어요. 어떤 나이도 차단하지 않아요.
@@ -109,13 +115,13 @@ function renderForm() {
         <label for="f-handle">스레드 아이디 <span class="req">필수</span></label>
         <input class="apply-input" id="f-handle" name="handle" type="text" inputmode="text" autocomplete="off"
           autocapitalize="off" spellcheck="false" maxlength="31" placeholder="kimmalgug (앞에 @는 빼도 돼요)">
-        <div class="field-msg" id="msg-handle">사회자가 번호 배정과 초대 링크를 스레드 DM으로 보내 드려요</div>
+        <div class="field-msg" id="msg-handle">같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요</div>
       </div>
 
       <div class="field">
         <label for="f-nick">방에서 보일 닉네임 <span class="opt-inline">선택</span></label>
         <input class="apply-input" id="f-nick" name="nick" type="text" maxlength="10" autocomplete="off"
-          placeholder="예: 말국 (비우면 사회자가 정해요)">
+          placeholder="예: 말국 (비우면 남자 3호처럼 번호로 보여요)">
         <div class="field-msg">채팅에 이 이름으로 보여요 · 실제 이름 아니어도 괜찮아요</div>
       </div>
 
@@ -162,7 +168,7 @@ function renderForm() {
 
     <div class="apply-actions">
       <button class="apply-submit" id="applySubmit" type="submit">💘 3기 급벙개 신청서 보내기</button>
-      <p class="apply-notice">보낸 뒤 사회자가 확인하고 번호(남자 1호·여자 1호…)와 초대 링크를 보내 드려요</p>
+      <p class="apply-notice">보내는 즉시 번호(남자 N호·여자 N호)와 PIN이 자동으로 나와요 · 바로 본채팅방 입장!</p>
     </div>
   </form>`;
 
@@ -181,7 +187,7 @@ function bindForm() {
   handle.addEventListener('input', (e) => {
     e.target.value = e.target.value.replace(/^\s*@+/, '');
     e.target.classList.remove('invalid');
-    setMsg('handle', '사회자가 번호 배정과 초대 링크를 스레드 DM으로 보내 드려요');
+    setMsg('handle', '같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요');
   });
   region.addEventListener('input', (e) => {
     e.target.classList.remove('invalid');
@@ -301,7 +307,7 @@ async function onSubmit(e) {
 
   const form = $('#applyForm');
   form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
-  ['handle', 'side', 'age', 'year', 'region'].forEach((k) => setMsg(k, k === 'handle' ? '사회자가 번호 배정과 초대 링크를 스레드 DM으로 보내 드려요' : k === 'age' ? '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드' : ''));
+  ['handle', 'side', 'age', 'year', 'region'].forEach((k) => setMsg(k, k === 'handle' ? '같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요' : k === 'age' ? '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드' : ''));
 
   const raw = readForm();
   const errors = validate(raw);
@@ -328,14 +334,32 @@ async function onSubmit(e) {
       ([, a]) => a && normalizeHandle(a.handle).toLowerCase() === raw.handle.toLowerCase()
     );
 
-    if (dup && dup[1] && dup[1].assigned) {
-      showFormError('이미 번호가 배정된 신청서예요 · 내용을 바꾸고 싶으면 사회자에게 스레드 DM을 주세요');
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '💘 3기 급벙개 신청서 보내기';
+    // 같은 스레드 아이디로 이미 번호를 받은 신청서가 있으면
+    // 새 번호를 뽑지 않고 기존 번호·PIN 을 그대로 다시 안내합니다
+    if (dup && dup[1]) {
+      const existing = await resolveExistingAssignment(dup[0], dup[1]);
+      if (existing) {
+        doneRecord = {
+          ...dup[1],
+          handle: dup[1].handle || raw.handle,
+          nick: dup[1].nick || raw.nick,
+          side: existing.side,
+          ageBand: dup[1].ageBand || ageBand,
+          year: dup[1].year || yearNum,
+          region: dup[1].region || raw.region,
+          intro: dup[1].intro || raw.intro,
+          id: dup[0],
+          updated: true,
+          already: true,
+          assignedId: existing.id,
+          assignedLabel: existing.label,
+          num: existing.num,
+          pin: existing.pin,
+        };
+        renderDone(doneRecord);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
       }
-      submitting = false;
-      return;
     }
 
     const now = Date.now();
@@ -359,7 +383,33 @@ async function onSubmit(e) {
       id = await store.push(APPLY_PATH, record);
     }
 
-    doneRecord = { ...record, id, updated: !!dup };
+    // 신청서 저장 직후 바로 번호·PIN 자동 발급 (사회자 배정 로직과 동일)
+    let assigned;
+    try {
+      assigned = await assignNow(id, { ...record, ageBand, year: yearNum });
+    } catch (assignErr) {
+      console.error('[사랑의 스튜디오 3기] 자동 번호 배정 실패', assignErr);
+      showFormError('신청서는 접수됐어요 · 번호 배정이 잠깐 멈췄으니 버튼을 한 번 더 눌러 주세요');
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '💘 3기 급벙개 신청서 보내기';
+      }
+      return;
+    }
+
+    doneRecord = {
+      ...record,
+      id,
+      updated: !!dup,
+      already: false,
+      side: assigned.side,
+      assignedId: assigned.id,
+      assignedLabel: assigned.label,
+      num: assigned.num,
+      pin: assigned.pin,
+      at: record.at,
+      updatedAt: Date.now(),
+    };
     renderDone(doneRecord);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
@@ -372,6 +422,109 @@ async function onSubmit(e) {
   } finally {
     submitting = false;
   }
+}
+
+/* ---------------- 번호·PIN 자동 발급 (s3/js/app.js 사회자 배정 로직과 동일) ---------------- */
+
+function maxNumOf(people, side) {
+  return Object.values(people && typeof people === 'object' ? people : {}).reduce((m, p) => {
+    if (!p || typeof p !== 'object') return m;
+    const s = p.side === 'w' ? 'w' : 'm';
+    if (s !== side) return m;
+    return Math.max(m, Number(p.num) || 0);
+  }, 0);
+}
+
+function makePin(usedPins) {
+  const used = usedPins instanceof Set ? usedPins : new Set();
+  for (let i = 0; i < 60; i += 1) {
+    let n = 0;
+    try {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      n = buf[0] % 10000;
+    } catch (_) {
+      n = Math.floor(Math.random() * 10000);
+    }
+    const pin = String(n).padStart(4, '0');
+    if (pin !== '0000' && !used.has(pin)) return pin;
+  }
+  return String(1000 + Math.floor(Math.random() * 9000));
+}
+
+/** 이미 배정된 신청서인지 확인 → { id, pin, num, side, label } 또는 null */
+async function resolveExistingAssignment(appId, app) {
+  const pid = (app.assigned && app.assigned.pid) || app.assignedId || '';
+  if (!pid) return null;
+  const people = (await store.get('participants')) || {};
+  const p = people[pid];
+  const pin = p && p.pin ? String(p.pin) : String(app.pin || '');
+  if (!pin) return null;
+  const side = (p && p.side) || (app.assigned && app.assigned.side) || app.side || 'm';
+  const num =
+    (p && Number(p.num)) ||
+    (app.assigned && Number(app.assigned.num)) ||
+    Number(String(pid).replace(/\D/g, '')) ||
+    0;
+  return { id: pid, pin, num, side: side === 'w' ? 'w' : 'm', label: `${sideLabelOf(side)} ${num}호` };
+}
+
+/** counters/{side} 트랜잭션으로 다음 번호를 뽑고, 빈 번호가 나올 때까지 확인 */
+async function allocateNumber(side) {
+  let people = (await store.get('participants')) || {};
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const base = maxNumOf(people, side);
+    const nVal = await store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, base) + 1);
+    const num = Number(nVal) || 0;
+    if (!num) throw new Error('번호 트랜잭션 결과가 비어 있어요');
+    const id = `${side}${num}`;
+    people = (await store.get('participants')) || {};
+    if (!people[id]) return { num, id, people };
+  }
+  throw new Error('빈 번호를 찾지 못했어요');
+}
+
+async function assignNow(appId, app) {
+  const side = app.side === 'w' ? 'w' : 'm';
+  const { num, id, people } = await allocateNumber(side);
+
+  const usedPins = new Set(Object.values(people).map((p) => (p && p.pin ? String(p.pin) : '')).filter(Boolean));
+  const pin = makePin(usedPins);
+
+  const year = app.year ? Number(app.year) : null;
+  const ageBand = AGE_BANDS.some((b) => b.key === app.ageBand) ? app.ageBand : ageBandOfYear(year) || '50';
+  const nick = String(app.nick || '').trim().slice(0, 10);
+  const now = Date.now();
+
+  // 참가자 레코드 — 사회자 배정(assignApplication)과 같은 필드
+  const rec = {
+    side,
+    num,
+    nick,
+    ageBand,
+    year,
+    intro: String(app.intro || '').trim().slice(0, 60),
+    region: String(app.region || '').trim().slice(0, 20),
+    handle: String(app.handle || '').replace(/^@/, '').trim(),
+    pin,
+    at: now,
+    assignedAt: now,
+    appId,
+  };
+  await store.set(`participants/${id}`, rec);
+
+  // 신청서에도 배정 정보 기록 (사회자 화면 신청서 탭은 assigned.pid 를 읽어요)
+  const label = `${sideLabelOf(side)} ${num}호`;
+  await store.update(`${APPLY_PATH}/${appId}`, {
+    assigned: { pid: id, num, side, at: now },
+    status: 'assigned',
+    assignedId: id,
+    assignedLabel: label,
+    pin,
+    assignedAt: now,
+  });
+
+  return { id, num, side, pin, label, rec };
 }
 
 function showFormError(msg) {
@@ -396,37 +549,47 @@ function renderDone(rec) {
   ).padStart(2, '0')}`;
   const bandCls = ageClassForBand(rec.ageBand);
   const bandLabel = ageLabelForBand(rec.ageBand);
+  const side = rec.side === 'w' ? 'w' : 'm';
+  const numLabel = rec.assignedLabel || `${sideLabelOf(side)} ${rec.num}호`;
+  const code = rec.assignedId && rec.pin ? `${rec.assignedId}-${rec.pin}` : '';
+  const demo = store && store.mode === 'demo' ? '&demo=1' : '';
+  const enterHref = code ? `../?live=1&code=${encodeURIComponent(code)}${demo}` : '../?live=1';
 
   MAIN.innerHTML = `
   <section class="apply-done">
     <div class="done-mark">💘</div>
-    <h2>신청 완료!</h2>
-    <p class="done-msg">${rec.updated ? '이전에 접수한 아이디라 <b>내용을 새로 저장했어요</b>' : '신청서가 잘 접수됐어요'}<br>사회자가 확인 후 <b>스레드 DM으로 번호와 초대 링크</b>를 보내 드려요</p>
+    <h2>${rec.already ? '이미 번호를 받았어요!' : '신청 완료! 번호 나왔어요'}</h2>
+    <p class="done-msg">${
+      rec.already
+        ? '이 아이디로 이미 번호를 받았어요<br>새 번호를 뽑지 않고 <b>기존 번호와 PIN 그대로</b> 알려 드려요'
+        : '신청서가 접수되고 <b>번호와 PIN이 바로 배정됐어요</b>'
+    }</p>
+
+    <div class="done-ticket">
+      <span class="done-ticket-cap">${rec.already ? '내 번호 (기존)' : '내 번호'}</span>
+      <strong class="done-ticket-num">${esc(numLabel)}</strong>
+      <span class="done-ticket-pin">재입장 PIN <b>${esc(rec.pin || '----')}</b></span>
+    </div>
+    <p class="done-save-note">📸 지금 화면을 꼭 캡처해 두세요 · 나중에 다시 들어올 때 번호와 PIN이 필요해요</p>
+
+    <a class="done-enter" id="enterRoom" href="${esc(enterHref)}">💘 지금 바로 본채팅방 입장하기</a>
+    <p class="done-enter-note">누르면 번호와 PIN으로 바로 3기 급벙개 본채팅방에 들어가요</p>
 
     <div class="done-badge-row">
       <span class="badge age ${bandCls}"><i class="age-dot"></i>${esc(bandLabel)}</span>
-      <span class="badge ${rec.side === 'w' ? 'w' : 'm'} sm">${esc(sideLabelOf(rec.side))}</span>
+      <span class="badge ${side} sm">${esc(sideLabelOf(side))}</span>
     </div>
 
     <div class="done-summary">
       <div class="done-row"><span>스레드 아이디</span><b>@${esc(rec.handle)}</b></div>
-      <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(rec.side))} · ${esc(bandLabel)}${rec.year ? ` (${esc(String(rec.year).slice(2))}년생)` : ''}</b></div>
+      <div class="done-row"><span>번호 · PIN</span><b>${esc(numLabel)} · ${esc(rec.pin || '')}</b></div>
+      <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(side))} · ${esc(bandLabel)}${rec.year ? ` (${esc(String(rec.year).slice(2))}년생)` : ''}</b></div>
       ${rec.nick ? `<div class="done-row"><span>닉네임</span><b>${esc(rec.nick)}</b></div>` : ''}
       <div class="done-row"><span>지역</span><b>${esc(rec.region)}</b></div>
       ${rec.intro ? `<div class="done-row"><span>한 줄 소개</span><b>${esc(rec.intro)}</b></div>` : ''}
       <div class="done-row"><span>접수 시각</span><b>${esc(stamp)}</b></div>
     </div>
 
-    <div class="done-steps">
-      <div class="done-step on"><b>1</b><span>신청서 접수 완료</span></div>
-      <div class="done-step"><b>2</b><span>사회자가 확인하고 번호 배정<br><small>남자 1호 · 여자 1호 …</small></span></div>
-      <div class="done-step"><b>3</b><span>스레드 DM으로 초대 링크 받아 입장</span></div>
-    </div>
-
-    <div class="done-actions">
-      <a class="btn ghost" href="../">💘 사랑의 스튜디오 3기 보러 가기</a>
-    </div>
-
-    <p class="done-foot">번호와 초대 링크는 사회자가 확인한 뒤 스레드 DM으로 보내 드려요<br>내용을 고치고 싶으면 사회자에게 스레드 DM을 주세요</p>
+    <p class="done-foot">번호를 잊어버리면 같은 스레드 아이디로 신청서를 다시 보내면 그대로 다시 보여줘요<br>같은 기기·브라우저에서는 본채팅방에 다시 들어와도 자동으로 기억해요</p>
   </section>`;
 }

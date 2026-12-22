@@ -464,6 +464,84 @@ body.apply-body {
   width: 100%;
 }
 
+/* 자동 배정된 번호 · PIN 티켓 */
+.done-ticket {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin: 16px 4px 8px;
+  padding: 14px 12px 13px;
+  border: 2px dashed #f3a9c2;
+  border-radius: 18px;
+  background: #fffdf9;
+  box-shadow: 0 4px 0 rgba(243, 169, 194, 0.35);
+}
+.done-ticket-cap {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--pink-deep);
+}
+.done-ticket-num {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 12vw, 48px);
+  font-weight: 400;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.done-ticket-pin {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.done-ticket-pin b {
+  font-size: 21px;
+  letter-spacing: 0.14em;
+  color: var(--pink-deep);
+  font-variant-numeric: tabular-nums;
+}
+.done-save-note {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.done-enter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 14px;
+  padding: 18px 14px;
+  border: 1.5px solid rgba(199, 65, 111, 0.4);
+  border-radius: 17px;
+  background: linear-gradient(160deg, #ff8ab2, var(--pink-2));
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  box-shadow: 0 5px 0 #c2557a;
+  animation: doneEnterPulse 1.8s ease-in-out infinite;
+}
+.done-enter:active {
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 #c2557a;
+}
+.done-enter-note {
+  margin-top: 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+@keyframes doneEnterPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.025); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .done-enter { animation: none; }
+}
+
 .done-foot {
   margin-top: 12px;
   font-size: 11.5px;
