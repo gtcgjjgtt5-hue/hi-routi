@@ -1,0 +1,432 @@
+/* ============================================================
+   사랑의 스튜디오 3기 '급벙개' — 참가 신청 페이지
+   ------------------------------------------------------------
+   · 저장: Firebase RTDB studio_s3/applications/{id}
+     (1기 studio/..., 2기 studio_s2/... 와 완전히 분리)
+   · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
+   · 나이 제한 없음 — 출생연도는 선택, 나이대(20대/30대/40대/50대+)는
+     버튼으로 바로 고를 수 있어요. 어떤 나이도 차단하지 않아요.
+   · 스레드 아이디는 여기서 받아 Firebase studio_s3/ 에만 저장하고
+     공개 저장소(data.js 등)에는 넣지 않습니다.
+   ============================================================ */
+
+import { createStore } from '../js/store.js?v=1';
+import { AGE_BANDS, ageBandOfYear, ageClassForBand, ageLabelForBand } from '../js/data.js?v=1';
+
+const APPLY_PATH = 'applications'; // store.js ROOT(studio_s3) 아래 경로
+
+const esc = (v) =>
+  String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const MAIN = $('#applyMain');
+
+let store = null;
+let submitting = false;
+let doneRecord = null;
+
+boot();
+
+async function boot() {
+  try {
+    store = await createStore();
+  } catch (err) {
+    console.error(err);
+    MAIN.innerHTML = `<div class="apply-error">신청서를 열지 못했어요. 잠시 뒤 다시 열어 주세요.</div>`;
+    return;
+  }
+
+  if (doneRecord) {
+    renderDone(doneRecord);
+    return;
+  }
+  renderForm();
+}
+
+/* ---------------- 입력값 도우미 ---------------- */
+
+function normalizeHandle(raw) {
+  return String(raw == null ? '' : raw)
+    .trim()
+    .replace(/\s+/g, '')
+    .replace(/^@+/, '');
+}
+function isValidHandle(handle) {
+  return /^[A-Za-z0-9._]{2,30}$/.test(String(handle || ''));
+}
+function sideLabelOf(side) {
+  return side === 'w' ? '여자' : '남자';
+}
+function validYearNumber(year) {
+  const n = Number(year);
+  const thisYear = new Date().getFullYear();
+  return Number.isInteger(n) && n >= 1940 && n <= thisYear;
+}
+
+/* ---------------- 폼 ---------------- */
+
+function choices(name, options, opts = {}) {
+  return `<div class="choice-row ${opts.cols || 'two'}">
+    ${options
+      .map(
+        (o) =>
+          `<label class="choice${opts.small ? ' sm' : ''}">
+            <input type="radio" name="${name}" value="${esc(o.value)}"${opts.checked === o.value ? ' checked' : ''}>
+            <span class="${esc(o.cls || '')}">${esc(o.label)}</span>
+          </label>`
+      )
+      .join('')}
+  </div>`;
+}
+
+function ageChoices(checked) {
+  return `<div class="age-choice-row">
+    ${AGE_BANDS.map(
+      (b) =>
+        `<label class="age-choice ${b.cls}">
+          <input type="radio" name="ageBand" value="${b.key}"${checked === b.key ? ' checked' : ''}>
+          <span>${esc(b.label)}</span>
+        </label>`
+    ).join('')}
+  </div>`;
+}
+
+function renderForm() {
+  const demoNote =
+    store && store.mode === 'demo'
+      ? `<div class="apply-error" style="background:#fff8e8;border-color:#f0d49a;color:#8a6100">⚠️ 지금은 체험 모드예요 · 신청 내용이 이 기기에만 저장돼요<br><span style="font-size:11px">${esc(store.note || '')}</span></div>`
+      : '';
+
+  MAIN.innerHTML = `
+  <form id="applyForm" novalidate>
+    ${demoNote}
+    <div id="formError" class="apply-error" hidden></div>
+
+    <section class="apply-card">
+      <div class="apply-card-head"><span class="num">1</span><h2>기본 정보</h2><span class="opt">필수 항목</span></div>
+
+      <div class="field">
+        <label for="f-handle">스레드 아이디 <span class="req">필수</span></label>
+        <input class="apply-input" id="f-handle" name="handle" type="text" inputmode="text" autocomplete="off"
+          autocapitalize="off" spellcheck="false" maxlength="31" placeholder="kimmalgug (앞에 @는 빼도 돼요)">
+        <div class="field-msg" id="msg-handle">사회자가 번호 배정과 초대 링크를 스레드 DM으로 보내 드려요</div>
+      </div>
+
+      <div class="field">
+        <label for="f-nick">방에서 보일 닉네임 <span class="opt-inline">선택</span></label>
+        <input class="apply-input" id="f-nick" name="nick" type="text" maxlength="10" autocomplete="off"
+          placeholder="예: 말국 (비우면 사회자가 정해요)">
+        <div class="field-msg">채팅에 이 이름으로 보여요 · 실제 이름 아니어도 괜찮아요</div>
+      </div>
+
+      <div class="field">
+        <div class="field-label">성별 <span class="req">필수</span></div>
+        ${choices('side', [
+          { value: 'm', label: '🩵 남자', cls: 'blue' },
+          { value: 'w', label: '🤍 여자' },
+        ])}
+        <div class="field-msg" id="msg-side"></div>
+      </div>
+
+      <div class="field">
+        <div class="field-label">나이대 <span class="req">필수</span></div>
+        ${ageChoices('')}
+        <div class="field-msg" id="msg-age">닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드</div>
+      </div>
+
+      <div class="field">
+        <label for="f-year">출생연도 <span class="opt-inline">선택</span></label>
+        <input class="apply-input" id="f-year" name="year" type="number" inputmode="numeric" min="1940" max="2026"
+          step="1" placeholder="예: 1990 (넣으면 나이대가 자동 선택돼요)">
+        <div class="year-preview" id="yearPreview">출생연도를 넣으면 나이대를 자동으로 골라 드려요 · 나이 제한은 없어요</div>
+        <div class="field-msg" id="msg-year"></div>
+      </div>
+
+      <div class="field">
+        <label for="f-region">거주 지역 <span class="req">필수</span></label>
+        <input class="apply-input" id="f-region" name="region" type="text" maxlength="20" placeholder="예: 대구 북구">
+        <div class="field-msg" id="msg-region"></div>
+      </div>
+    </section>
+
+    <section class="apply-card">
+      <div class="apply-card-head"><span class="num">2</span><h2>한 줄 소개</h2><span class="opt">선택 항목</span></div>
+
+      <div class="field">
+        <label for="f-intro">편하게 한 줄만 적어 주세요</label>
+        <textarea class="apply-textarea" id="f-intro" name="intro" maxlength="120"
+          placeholder="예: 대구에서 직장 다녀요 · 야구 직관 좋아해요 · 대화 잘 통하는 분이면 좋아요"></textarea>
+        <div class="field-msg">직업·취향·이상형 아무거나 짧게 · 비워도 괜찮아요</div>
+      </div>
+    </section>
+
+    <div class="apply-actions">
+      <button class="apply-submit" id="applySubmit" type="submit">💘 3기 급벙개 신청서 보내기</button>
+      <p class="apply-notice">보낸 뒤 사회자가 확인하고 번호(남자 1호·여자 1호…)와 초대 링크를 보내 드려요</p>
+    </div>
+  </form>`;
+
+  bindForm();
+}
+
+function bindForm() {
+  const form = $('#applyForm');
+  if (!form) return;
+  form.addEventListener('submit', onSubmit);
+
+  const year = $('#f-year');
+  const handle = $('#f-handle');
+  const region = $('#f-region');
+
+  handle.addEventListener('input', (e) => {
+    e.target.value = e.target.value.replace(/^\s*@+/, '');
+    e.target.classList.remove('invalid');
+    setMsg('handle', '사회자가 번호 배정과 초대 링크를 스레드 DM으로 보내 드려요');
+  });
+  region.addEventListener('input', (e) => {
+    e.target.classList.remove('invalid');
+    setMsg('region', '');
+  });
+  year.addEventListener('input', () => {
+    year.classList.remove('invalid');
+    setMsg('year', '');
+    updateYearPreview();
+  });
+  form.querySelectorAll('input[name="side"]').forEach((el) => {
+    el.addEventListener('change', () => setMsg('side', ''));
+  });
+  form.querySelectorAll('input[name="ageBand"]').forEach((el) => {
+    el.addEventListener('change', () => {
+      setMsg('age', '');
+      form.querySelectorAll('.age-choice').forEach((x) => x.classList.remove('invalid'));
+      updateYearPreview();
+    });
+  });
+
+  updateYearPreview();
+}
+
+function setMsg(key, text, kind = '') {
+  const el = $(`#msg-${key}`);
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = `field-msg${kind ? ' ' + kind : ''}`;
+}
+
+function updateYearPreview() {
+  const input = $('#f-year');
+  const el = $('#yearPreview');
+  if (!input || !el) return;
+
+  const raw = input.value.trim();
+  const form = $('#applyForm');
+
+  if (!raw) {
+    const checked = form.querySelector('input[name="ageBand"]:checked');
+    el.innerHTML = checked
+      ? `선택한 나이대 · <b>${esc(ageLabelForBand(checked.value))}</b>`
+      : '출생연도를 넣으면 나이대를 자동으로 골라 드려요 · 나이 제한은 없어요';
+    return;
+  }
+
+  if (!validYearNumber(raw)) {
+    el.innerHTML = '출생연도를 다시 확인해 주세요 (1940년생부터)';
+    return;
+  }
+
+  const band = ageBandOfYear(raw);
+  // 출생연도가 들어오면 나이대 버튼을 자동으로 선택해 줘요 (나이 제한 없음)
+  const radio = form.querySelector(`input[name="ageBand"][value="${band}"]`);
+  if (radio && !radio.checked) {
+    radio.checked = true;
+    form.querySelectorAll('.age-choice').forEach((x) => x.classList.remove('invalid'));
+    setMsg('age', '');
+  }
+  const age = new Date().getFullYear() - Number(raw);
+  el.innerHTML = `<b>${esc(raw)}년생</b> · ${esc(ageLabelForBand(band))} (${age > 0 ? `만 ${age}세` : '나이 확인'})`;
+}
+
+/* ---------------- 제출 ---------------- */
+
+function readForm() {
+  const form = $('#applyForm');
+  const data = new FormData(form);
+  const get = (k) => String(data.get(k) == null ? '' : data.get(k)).trim();
+  const yearRaw = get('year');
+  return {
+    handle: normalizeHandle(get('handle')),
+    nick: get('nick').slice(0, 10),
+    side: get('side'),
+    ageBand: get('ageBand'),
+    year: yearRaw,
+    region: get('region').slice(0, 20),
+    intro: get('intro').slice(0, 120),
+  };
+}
+
+function validate(v) {
+  const errors = [];
+  const form = $('#applyForm');
+  const mark = (key, msg) => {
+    errors.push(msg);
+    if (key === 'age') {
+      form.querySelectorAll('.age-choice').forEach((x) => x.classList.add('invalid'));
+      setMsg('age', msg);
+      return;
+    }
+    const input = $(`#f-${key}`);
+    if (input) input.classList.add('invalid');
+    setMsg(key, msg);
+  };
+
+  if (!v.handle) mark('handle', '스레드 아이디를 적어 주세요');
+  else if (!isValidHandle(v.handle)) mark('handle', '아이디는 영문·숫자·밑줄(_)·마침표(.)만 쓸 수 있어요');
+
+  if (v.side !== 'm' && v.side !== 'w') mark('side', '성별을 골라 주세요');
+
+  if (v.year) {
+    if (!validYearNumber(v.year)) mark('year', '출생연도를 다시 확인해 주세요 (1940년생부터)');
+  }
+  if (!v.ageBand && !v.year) mark('age', '나이대를 골라 주세요 (20대 / 30대 / 40대 / 50대+)');
+
+  if (!v.region) mark('region', '거주 지역을 적어 주세요');
+
+  return errors;
+}
+
+async function onSubmit(e) {
+  e.preventDefault();
+  if (submitting) return;
+  hideFormError();
+
+  const form = $('#applyForm');
+  form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
+  ['handle', 'side', 'age', 'year', 'region'].forEach((k) => setMsg(k, k === 'handle' ? '사회자가 번호 배정과 초대 링크를 스레드 DM으로 보내 드려요' : k === 'age' ? '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드' : ''));
+
+  const raw = readForm();
+  const errors = validate(raw);
+  if (errors.length) {
+    showFormError(errors[0]);
+    const first = $('.apply-input.invalid, .age-choice.invalid');
+    if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return;
+  }
+
+  const yearNum = raw.year ? Number(raw.year) : null;
+  const ageBand = raw.ageBand || (yearNum ? ageBandOfYear(yearNum) : '50');
+
+  submitting = true;
+  const btn = $('#applySubmit');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '보내는 중...';
+  }
+
+  try {
+    const apps = (await store.get(APPLY_PATH)) || {};
+    const dup = Object.entries(apps).find(
+      ([, a]) => a && normalizeHandle(a.handle).toLowerCase() === raw.handle.toLowerCase()
+    );
+
+    if (dup && dup[1] && dup[1].assigned) {
+      showFormError('이미 번호가 배정된 신청서예요 · 내용을 바꾸고 싶으면 사회자에게 스레드 DM을 주세요');
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '💘 3기 급벙개 신청서 보내기';
+      }
+      submitting = false;
+      return;
+    }
+
+    const now = Date.now();
+    const record = {
+      handle: raw.handle,
+      nick: raw.nick,
+      side: raw.side,
+      ageBand,
+      year: yearNum,
+      region: raw.region,
+      intro: raw.intro,
+      at: dup ? dup[1].at || now : now,
+      updatedAt: now,
+    };
+
+    let id;
+    if (dup) {
+      id = dup[0];
+      await store.update(`${APPLY_PATH}/${id}`, record);
+    } else {
+      id = await store.push(APPLY_PATH, record);
+    }
+
+    doneRecord = { ...record, id, updated: !!dup };
+    renderDone(doneRecord);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  } catch (err) {
+    console.error('[사랑의 스튜디오 3기] 신청 저장 실패', err);
+    showFormError('신청서를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '💘 3기 급벙개 신청서 보내기';
+    }
+  } finally {
+    submitting = false;
+  }
+}
+
+function showFormError(msg) {
+  const el = $('#formError');
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function hideFormError() {
+  const el = $('#formError');
+  if (el) el.hidden = true;
+}
+
+/* ---------------- 완료 ---------------- */
+
+function renderDone(rec) {
+  const when = new Date(rec.updatedAt || rec.at || Date.now());
+  const stamp = `${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(
+    when.getMinutes()
+  ).padStart(2, '0')}`;
+  const bandCls = ageClassForBand(rec.ageBand);
+  const bandLabel = ageLabelForBand(rec.ageBand);
+
+  MAIN.innerHTML = `
+  <section class="apply-done">
+    <div class="done-mark">💘</div>
+    <h2>신청 완료!</h2>
+    <p class="done-msg">${rec.updated ? '이전에 접수한 아이디라 <b>내용을 새로 저장했어요</b>' : '신청서가 잘 접수됐어요'}<br>사회자가 확인 후 <b>스레드 DM으로 번호와 초대 링크</b>를 보내 드려요</p>
+
+    <div class="done-badge-row">
+      <span class="badge age ${bandCls}"><i class="age-dot"></i>${esc(bandLabel)}</span>
+      <span class="badge ${rec.side === 'w' ? 'w' : 'm'} sm">${esc(sideLabelOf(rec.side))}</span>
+    </div>
+
+    <div class="done-summary">
+      <div class="done-row"><span>스레드 아이디</span><b>@${esc(rec.handle)}</b></div>
+      <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(rec.side))} · ${esc(bandLabel)}${rec.year ? ` (${esc(String(rec.year).slice(2))}년생)` : ''}</b></div>
+      ${rec.nick ? `<div class="done-row"><span>닉네임</span><b>${esc(rec.nick)}</b></div>` : ''}
+      <div class="done-row"><span>지역</span><b>${esc(rec.region)}</b></div>
+      ${rec.intro ? `<div class="done-row"><span>한 줄 소개</span><b>${esc(rec.intro)}</b></div>` : ''}
+      <div class="done-row"><span>접수 시각</span><b>${esc(stamp)}</b></div>
+    </div>
+
+    <div class="done-steps">
+      <div class="done-step on"><b>1</b><span>신청서 접수 완료</span></div>
+      <div class="done-step"><b>2</b><span>사회자가 확인하고 번호 배정<br><small>남자 1호 · 여자 1호 …</small></span></div>
+      <div class="done-step"><b>3</b><span>스레드 DM으로 초대 링크 받아 입장</span></div>
+    </div>
+
+    <div class="done-actions">
+      <a class="btn ghost" href="../">💘 사랑의 스튜디오 3기 보러 가기</a>
+    </div>
+
+    <p class="done-foot">번호와 초대 링크는 사회자가 확인한 뒤 스레드 DM으로 보내 드려요<br>내용을 고치고 싶으면 사회자에게 스레드 DM을 주세요</p>
+  </section>`;
+}
