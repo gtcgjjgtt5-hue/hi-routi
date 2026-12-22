@@ -1756,8 +1756,6 @@ function rosterView() {
         (b) => `<span class="badge age ${b.cls} sm"><i class="age-dot"></i>${esc(b.label)} ${counts[b.key]}명</span>`
       ).join('')}
     </div>
-    <button class="btn small ghost block" data-act="host-tab" data-tab="watch" style="margin-bottom:10px">🍿 방청 신청서 ${sortedAudienceApps().length}명 · 구경꾼 탭에서 보기</button>
-
     ${MEN.length ? `<div class="app-group-head"><span>🩵 남자</span><b>${MEN.length}명</b></div>${MEN.map((p) => rosterCard(p)).join('')}` : ''}
     ${WOMEN.length ? `<div class="app-group-head"><span>🤍 여자</span><b>${WOMEN.length}명</b></div>${WOMEN.map((p) => rosterCard(p)).join('')}` : ''}
     ${
@@ -1888,6 +1886,7 @@ function hostApplyView() {
       <button class="btn small ghost" data-act="copy-live-url">🔗 현장 입장 링크 복사</button>
       <button class="btn small ghost" data-act="copy-pending-list">⏳ 새 신청 요약 복사</button>
     </div>
+    <button class="btn small ghost block" data-act="host-tab" data-tab="watch" style="margin-bottom:10px">🍿 방청 신청서 ${sortedAudienceApps().length}명 접수 · 구경꾼 탭에서 보기</button>
     ${apps.length ? apps.map((a) => applyCard(a)).join('') : emptyState('아직 신청서가 없어요', '신청서 링크를 공유하면 접수되는 대로 여기에 바로 보여요')}
     <p class="section-note center">번호 미리보기 · 다음 남자 ${nextNumOf('m')}호 · 다음 여자 ${nextNumOf('w')}호</p>
   </section>`;
