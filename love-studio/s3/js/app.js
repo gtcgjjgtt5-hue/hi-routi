@@ -57,7 +57,7 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=4';
+} from './data.js?v=5';
 import { createStore, demoTemplate } from './store.js?v=4';
 import {
   computeMatches,
@@ -67,7 +67,7 @@ import {
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=4';
+} from './matching.js?v=5';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -679,7 +679,7 @@ function nameBadge(pid, extra = '') {
 function msgWho(pid) {
   if (pid === 'host') return `<span class="badge host sm">🎤 사회자</span>`;
   if (!byId(pid)) return `<span class="badge age age-50 sm"><i class="age-dot"></i>알 수 없음</span>`;
-  return `<span class="msg-who">${nameBadge(pid, 'sm')}<span class="msg-num">${esc(numLabelOf(pid))}</span></span>`;
+  return `<span class="msg-who">${nameBadge(pid, 'sm')}</span>`;
 }
 
 /** 밝은 바탕 위 평문 이름용 나이대 색 */
@@ -805,7 +805,7 @@ function recoverScreen(modeBadge) {
   if (!r.pid && ROSTER.length) r.pid = ROSTER[0].id;
   const options = ROSTER.map(
     (p) =>
-      `<option value="${esc(p.id)}" ${r.pid === p.id ? 'selected' : ''}>${esc(numLabelOf(p.id))} · ${esc(nameOf(p.id))} (${esc(ageLabelOf(p.id))})</option>`
+      `<option value="${esc(p.id)}" ${r.pid === p.id ? 'selected' : ''}>${esc(nameOf(p.id))} (${esc(ageLabelOf(p.id))})</option>`
   ).join('');
   return `<div class="entry">
     <div class="entry-bar">
@@ -917,7 +917,7 @@ function mainScreen() {
       ${
         isHost
           ? `<span class="badge host">🎤 사회자</span>`
-          : `<span class="topbar-me">${nameBadge(S.me.pid, 'sm')}<span class="topbar-num">${esc(numLabelOf(S.me.pid))}</span></span>`
+          : `<span class="topbar-me">${nameBadge(S.me.pid, 'sm')}</span>`
       }
     </header>
     <div class="stage">
@@ -1537,7 +1537,7 @@ function matchedCard(partner) {
   return `<div class="result-card matched">
     <span class="result-kicker">💘 매칭 성사</span>
     <h3>${nameBadge(partner, 'big')}</h3>
-    <p class="result-sub">${esc(numLabelOf(partner))} · ${esc(ageLabelOf(partner))} · 서로를 선택했어요</p>
+    <p class="result-sub">${esc(ageLabelOf(partner))} · 서로를 선택했어요</p>
     ${room ? `<button class="btn primary block" data-act="open-room" data-room="${room.roomId}">1:1 비밀방 들어가기 💌</button>` : ''}
   </div>`;
 }
@@ -1569,7 +1569,7 @@ function dmView() {
         room
           ? `<button class="room-row" data-act="open-room" data-room="${room.roomId}">
               <span class="avatar ${sideOf(room.partner)}">💘</span>
-              <span class="room-main"><b>${nameBadge(room.partner, 'sm')} <span class="muted">매칭방</span></b><small>${esc(numLabelOf(room.partner))} · ${esc(ageLabelOf(room.partner))} · 비밀 대화</small></span>
+              <span class="room-main"><b>${nameBadge(room.partner, 'sm')} <span class="muted">매칭방</span></b><small>${esc(ageLabelOf(room.partner))} · 비밀 대화</small></span>
               <span class="room-time">NEW</span>
             </button>`
           : `<div class="room-row locked-row">
@@ -1590,7 +1590,7 @@ function myView() {
   return `<section class="pad">
     <div class="my-card card">
       ${nameBadge(pid, 'big')}
-      <h3>${esc(numLabelOf(pid))} · ${esc(ageLabelOf(pid))}</h3>
+      <h3>${esc(ageLabelOf(pid))}</h3>
       <p>${esc(p && p.intro ? p.intro : '한 줄 소개가 비어 있어요')}</p>
     </div>
     ${ageLegend()}
@@ -1780,7 +1780,7 @@ function rosterCard(p) {
     <div class="app-head">
       <span class="badge age ${ageClassOf(p.id)} num">${p.num}</span>
       <div class="app-main">
-        <b>${nameBadge(p.id, 'sm')} <small>${esc(numLabelOf(p.id))} · ${esc(ageLabelOf(p.id))}</small> <span class="dot ${online ? 'on' : ''}"></span>${voted ? ' <span class="vote-mark on">투표</span>' : ''}</b>
+        <b>${nameBadge(p.id, 'sm')} <small>${esc(ageLabelOf(p.id))}</small> <span class="dot ${online ? 'on' : ''}"></span>${voted ? ' <span class="vote-mark on">투표</span>' : ''}</b>
         <span class="handle">${p.handle ? '@' + esc(p.handle) + ' · ' : ''}${esc(p.intro) || '<span class="missing">한 줄 소개 미입력</span>'}</span>
       </div>
       <span class="app-pin">PIN <b>${esc(p.pin)}</b></span>
@@ -1862,7 +1862,7 @@ function applyCard(a) {
     ${
       a.assigned
         ? `<div class="apply-assigned">
-            <div class="apply-assigned-info">✅ ${assigned ? `${esc(nameOf(assigned.id))} · ${esc(numLabelOf(assigned.id))} · PIN ${esc(assigned.pin)}` : '배정됨'}</div>
+            <div class="apply-assigned-info">✅ ${assigned ? `${esc(nameOf(assigned.id))} · PIN ${esc(assigned.pin)}` : '배정됨'}</div>
             ${assigned
               ? `<div class="app-btns">
                   <button class="mini-btn primary" data-act="copy-dm" data-id="${assigned.id}">초대 DM 문구</button>
@@ -1963,7 +1963,7 @@ async function assignApplication(appId) {
     setRoster(S.people);
     delete S.assigning[appId];
     render();
-    toast(`${nameOf(id)} · ${sideLabel(side)} ${num}호 배정 완료 (PIN ${pin})`);
+    toast(`${nameOf(id)} 배정 완료 (PIN ${pin})`);
   } catch (e) {
     console.error('[급벙개] 신청서 배정 실패', e);
     delete S.assigning[appId];
@@ -2087,7 +2087,7 @@ function chatScreen() {
     if (S.me.role === 'host') {
       const p = personOf(pid);
       titleHtml = nameBadge(pid, 'md');
-      subHtml = `${esc(numLabelOf(pid))} · ${esc(ageLabelOf(pid))}${p && p.intro ? ` · ${esc(p.intro)}` : ''}`;
+      subHtml = `${esc(ageLabelOf(pid))}${p && p.intro ? ` · ${esc(p.intro)}` : ''}`;
       msgs = threadList(pid);
     } else {
       titleHtml = '<span class="badge host">🎤 사회자</span>';
@@ -2100,7 +2100,7 @@ function chatScreen() {
     const partnerId = room.a === S.me.pid ? room.b : room.a;
     titleHtml = partnerId ? nameBadge(partnerId, 'md') : '매칭 1:1';
     subHtml = partnerId
-      ? `${esc(numLabelOf(partnerId))} · ${esc(ageLabelOf(partnerId))} · 비밀 대화`
+      ? `${esc(ageLabelOf(partnerId))} · 비밀 대화`
       : '비밀 대화';
     msgs = Object.entries(S.data.roomChat || {})
       .map(([id, m]) => ({ ...m, id }))
@@ -2667,7 +2667,7 @@ async function submitJoin() {
 
     S.registering = false;
     login({ role: 'participant', pid: id, pin });
-    toast(`${nick} · ${sideLabel(side)} ${num}호로 입장했어요 💘`);
+    toast(`${sideLabel(side)} ${num}호로 입장했어요 💘`);
   } catch (e) {
     console.error('[급벙개] 입장 실패', e);
     S.registering = false;

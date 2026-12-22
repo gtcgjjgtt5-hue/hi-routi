@@ -11,7 +11,7 @@
    ============================================================ */
 
 import { createStore } from '../js/store.js?v=4';
-import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=4';
+import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=5';
 
 const APPLY_PATH = 'audience_applications'; // store.js ROOT(studio_s3) 아래 경로
 

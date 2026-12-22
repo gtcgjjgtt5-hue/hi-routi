@@ -189,12 +189,12 @@ export function numLabelOf(id) {
   return p ? `${sideLabel(p.side)} ${p.num}호` : '알 수 없음';
 }
 
-/** 화면에 크게 보이는 이름 — 닉네임 (없으면 남자 3호) */
+/** 화면에 크게 보이는 이름 — 항상 번호만 (닉네임은 표시하지 않음) */
 export function nameOf(id) {
   if (id === 'host') return '사회자';
   const p = byId(id);
   if (!p) return '알 수 없음';
-  return p.nick || `${sideLabel(p.side)} ${p.num}호`;
+  return `${sideLabel(p.side)} ${p.num}호`;
 }
 
 /** 나이대 키 ('20' | '30' | '40' | '50') — 모르면 '50'(골드) */
@@ -219,12 +219,12 @@ export function ageInkOf(id) {
   return ageInfoFor(id).ink;
 }
 
-/** 사회자 화면·토스트용 전체 이름: 말국 (남자 1호 · 20대) */
+/** 사회자 화면·토스트용 전체 이름: 남자 1호 (20대) */
 export function labelOf(id) {
   if (id === 'host') return '사회자';
   const p = byId(id);
   if (!p) return '알 수 없음';
-  return `${nameOf(id)} (${numLabelOf(id)} · ${ageLabelOf(id)})`;
+  return `${nameOf(id)} (${ageLabelOf(id)})`;
 }
 
 /** 닉네임 중복 검사 (대소문자·앞뒤 공백 무시) */
@@ -323,7 +323,7 @@ export function inviteDmText(id) {
   const p = byId(id);
   if (!p) return '';
   const at = p.handle ? `@${p.handle} ` : '';
-  return `${at}💘 사랑의 스튜디오 3기 · 급벙개\n${nameOf(id)} (${numLabelOf(id)} · ${ageLabelOf(id)})로 번호 배정됐어요!\n아래 링크로 바로 입장하면 돼요 (재입장 PIN ${p.pin})\n${inviteUrl(id)}`;
+  return `${at}💘 사랑의 스튜디오 3기 · 급벙개\n${nameOf(id)} (${ageLabelOf(id)})로 번호 배정됐어요!\n아래 링크로 바로 입장하면 돼요 (재입장 PIN ${p.pin})\n${inviteUrl(id)}`;
 }
 
 /* ---------------- 프로필 도우미 ---------------- */
@@ -332,7 +332,7 @@ export function oneLineProfile(id) {
   const p = byId(id);
   if (!p) return '';
   const heart = p.side === 'm' ? '🩵' : '🤍';
-  return `${heart} ${nameOf(id)} (${numLabelOf(id)} · ${ageLabelOf(id)}) ➡️ ${p.intro || '한 줄 소개 없음'}`;
+  return `${heart} ${nameOf(id)} (${ageLabelOf(id)}) ➡️ ${p.intro || '한 줄 소개 없음'}`;
 }
 
 export function cardRows(id) {
@@ -353,7 +353,7 @@ export function cardRows(id) {
 export function rosterListText() {
   const rows = [];
   const line = (p) =>
-    `${numLabelOf(p.id)} · ${nameOf(p.id)} · ${ageLabelOf(p.id)} · PIN ${p.pin}${p.intro ? ` — ${p.intro}` : ''}`;
+    `${nameOf(p.id)} · ${ageLabelOf(p.id)} · PIN ${p.pin}${p.intro ? ` — ${p.intro}` : ''}`;
   if (MEN.length) rows.push('[🩵 남자]', ...MEN.map(line));
   if (WOMEN.length) rows.push('[🤍 여자]', ...WOMEN.map(line));
   return rows.join('\n');
@@ -362,7 +362,7 @@ export function rosterListText() {
 export function myInfoText(id) {
   const p = byId(id);
   if (!p) return '';
-  return `${numLabelOf(id)} · ${nameOf(id)} (${ageLabelOf(id)}) · 재입장 PIN ${p.pin}`;
+  return `${nameOf(id)} (${ageLabelOf(id)}) · 재입장 PIN ${p.pin}`;
 }
 
 export function ageCounts() {
