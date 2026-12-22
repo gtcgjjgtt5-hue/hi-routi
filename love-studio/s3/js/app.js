@@ -153,6 +153,9 @@ const S = {
   uiTimer: null,
   renderQueued: false,
   presenceSig: '',
+  composing: false, // 한글 IME 조합 중(compositionstart~compositionend)
+  lastKey: '', // 마지막으로 전체 그린 화면 구조 키
+  pendingLive: false, // 입력 중이라 미뤄 둔 실시간 렌더
 };
 
 /* ---------------- 시작 ---------------- */
@@ -596,11 +599,116 @@ function scheduleRender() {
   S.renderQueued = true;
   requestAnimationFrame(() => {
     S.renderQueued = false;
-    render();
+    render({ live: true });
   });
 }
 
-function render() {
+/** 지금 화면의 구조 키 — 역할·탭·채팅방·단계가 바뀌면 전체 다시 그리기 */
+function viewKey() {
+  if (!S.ready) return 'boot';
+  if (!S.me) return `entry:${S.entry.step}`;
+  const who =
+    S.me.role === 'host' ? 'host' : S.me.role === 'audience' ? `aud:${S.me.aid || ''}` : `p:${S.me.pid || ''}`;
+  if (S.chat) return `${who}:chat:${S.chat.kind}:${S.chat.pid || S.chat.roomId || ''}`;
+  if (S.me.role === 'audience') return `${who}:watch:${S.watchTab}`;
+  if (S.me.role === 'host') return `${who}:host:${S.hostTab}`;
+  return `${who}:p:${S.tab}`;
+}
+
+/** 입력창을 지키면서 [data-live] 영역만 부분 갱신할 수 있는 화면인지 */
+function isPatchableView() {
+  if (!S.me) return false;
+  if (S.chat) return true; // 1:1 채팅방(사회자·매칭방)
+  if (S.me.role === 'audience') return true; // 구경꾼 창
+  if (S.me.role === 'host') return S.hostTab === 'lounge' || S.hostTab === 'watch' || S.hostTab === 'ann';
+  return S.tab === 'lounge';
+}
+
+/** 화면 안의 글자 입력칸에 포커스가 가 있는지 (한글 조합·iOS 포커스 튕김 보호용) */
+function isTypingInScreen() {
+  const a = document.activeElement;
+  if (!a || !a.closest || !a.closest('#screen')) return false;
+  if (a.isContentEditable) return true;
+  const tag = a.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA';
+}
+
+/** 입력창 값을 S.drafts 와 맞춥니다 (조합 중에는 절대 건드리지 않음) */
+function syncDrafts() {
+  if (S.composing) return;
+  [
+    ['loungeInput', S.drafts.lounge],
+    ['chatInput', S.drafts.chat],
+    ['watchInput', S.drafts.watch],
+    ['annInput', S.drafts.ann],
+  ].forEach(([id, draft]) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const v = draft || '';
+    if (el.value === v) return;
+    el.value = v;
+    if (el.tagName === 'TEXTAREA') growChatInput(el);
+  });
+}
+
+/** 라운지 composer 위 답장 바·사진 미리보기만 갈아끼웁니다 (입력창 textarea 는 그대로) */
+function patchComposerExtras(screen) {
+  const form = screen.querySelector('form.composer[data-form="lounge"]');
+  if (!form) return;
+  const field = form.querySelector('.chat-input');
+  if (!field) return;
+  form.querySelectorAll('[data-slot="extra"]').forEach((n) => n.remove());
+  const reply = S.replyTo ? replyBar(S.replyTo) : '';
+  const pending = S.me && S.me.role === 'host' ? safeImg(S.pendingImg) : '';
+  const preview = pending ? composerPreview(pending) : '';
+  if (reply || preview) field.insertAdjacentHTML('beforebegin', reply + preview);
+}
+
+/**
+ * 같은 화면 구조의 실시간 갱신: 화면 전체(입력창 DOM 포함)를 갈아끼우지 않고
+ * [data-live] 표시가 붙은 메시지 목록·접속 수·공지 영역만 다시 그립니다.
+ * → 모바일 한글 IME 조합 중에도 입력창이 유지되고, iOS Safari 뷰포트가 튀지 않아요.
+ */
+function patchScreen() {
+  const screen = $('#screen');
+  if (!screen) return false;
+  let html = '';
+  try {
+    html = S.chat ? chatScreen() : mainScreen();
+  } catch (err) {
+    console.error('[급벙개] 부분 갱신 준비 실패', err);
+    return false;
+  }
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const regions = tpl.content.querySelectorAll('[data-live]');
+  if (!regions.length) return false;
+
+  const scrollEl = document.getElementById('scroll');
+  const oldTop = scrollEl ? scrollEl.scrollTop : 0;
+  const stick = S.scrollTo === 'bottom' || (S.scrollTo == null && S.nearBottom && isBottomView());
+
+  regions.forEach((n) => {
+    const key = n.getAttribute('data-live');
+    const old = screen.querySelector(`[data-live="${key}"]`);
+    if (old) old.innerHTML = n.innerHTML;
+  });
+  patchComposerExtras(screen);
+  syncDrafts();
+
+  if (S.me && S.me.role === 'audience') {
+    // 구경꾼 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
+    stickWatchPanes();
+  } else if (scrollEl) {
+    if (S.scrollTo === 'bottom' || stick) scrollEl.scrollTop = scrollEl.scrollHeight;
+    else if (typeof S.scrollTo === 'number') scrollEl.scrollTop = S.scrollTo;
+    else scrollEl.scrollTop = oldTop;
+  }
+  S.scrollTo = null;
+  return true;
+}
+
+function render(opts = {}) {
   const screen = $('#screen');
   if (!screen) return;
   try {
@@ -608,10 +716,26 @@ function render() {
   } catch (_) {}
   if (!S.ready) {
     screen.innerHTML = loadingScreen();
+    S.lastKey = '';
     return;
   }
+
+  const key = viewKey();
+
+  // 같은 구조가 유지되는 화면이면 입력창·composer DOM 을 지키고 부분 갱신
+  if (S.me && key && key === S.lastKey && isPatchableView()) {
+    if (patchScreen()) return;
+  }
+
+  // 실시간 갱신인데 지금 입력 중이고 부분 갱신이 안 되는 화면이면 입력이 끝날 때까지 미룹니다
+  if (opts.live && key === S.lastKey && (S.composing || isTypingInScreen())) {
+    S.pendingLive = true;
+    return;
+  }
+
   if (!S.me) {
     screen.innerHTML = entryScreen();
+    S.lastKey = key;
     return;
   }
 
@@ -628,6 +752,7 @@ function render() {
   const stick = S.scrollTo === 'bottom' || (S.scrollTo == null && S.nearBottom && isBottomView());
 
   screen.innerHTML = S.chat ? chatScreen() : mainScreen();
+  S.lastKey = key;
   bindChart();
   growChatInput(document.getElementById('loungeInput'));
   growChatInput(document.getElementById('watchInput'));
@@ -910,7 +1035,6 @@ function hostPinScreen() {
 function mainScreen() {
   if (S.me.role === 'audience') return audienceScreen();
   const isHost = S.me.role === 'host';
-  const r = roundByIdSafe(S.data.status.round);
   return `
     <header class="topbar">
       <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
@@ -920,17 +1044,22 @@ function mainScreen() {
           : `<span class="topbar-me">${nameBadge(S.me.pid, 'sm')}</span>`
       }
     </header>
-    <div class="stage">
+    <div class="stage" data-live="stage">${stageHTML()}</div>
+    <main class="scroll" id="scroll">${isHost ? hostView() : participantView()}</main>
+    ${tabbar()}
+  `;
+}
+
+/** 단계 표시줄 + 공지 티커 (부분 갱신 때도 이 조각만 다시 그림) */
+function stageHTML() {
+  const r = roundByIdSafe(S.data.status.round);
+  return `
       <div class="stage-row">
         <span class="stage-step">${r.step ? `STEP ${r.step}` : 'READY'}</span>
         <span class="stage-label">${esc(r.label)}</span>
         <span class="stage-live"><i></i>${S.mode === 'demo' ? '체험' : 'LIVE'}</span>
       </div>
-      ${tickerHTML()}
-    </div>
-    <main class="scroll" id="scroll">${isHost ? hostView() : participantView()}</main>
-    ${tabbar()}
-  `;
+      ${tickerHTML()}`;
 }
 
 function roundByIdSafe(id) {
@@ -974,7 +1103,7 @@ function tabbar() {
         ['my', '👤', 'MY'],
       ];
   const current = isHost ? S.hostTab : S.tab;
-  return `<nav class="tabs">
+  return `<nav class="tabs" data-live="tabbar">
     ${items
       .map(
         ([id, icon, label]) =>
@@ -1096,7 +1225,6 @@ function stickWatchPanes() {
 }
 
 function audienceScreen() {
-  const r = roundByIdSafe(S.data.status.round);
   const msgs = sortedLounge();
   const anns = sortedAnnouncements();
   const audMsgs = sortedAudienceChat();
@@ -1105,14 +1233,7 @@ function audienceScreen() {
       <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
       <span class="watch-me">${audienceSelfBadge()}<span class="watch-tag">🍿 구경꾼</span><button class="icon-btn sm" data-act="logout" aria-label="구경꾼 나가기">✕</button></span>
     </header>
-    <div class="stage">
-      <div class="stage-row">
-        <span class="stage-step">${r.step ? `STEP ${r.step}` : 'READY'}</span>
-        <span class="stage-label">${esc(r.label)}</span>
-        <span class="stage-live"><i></i>${S.mode === 'demo' ? '체험' : 'LIVE'}</span>
-      </div>
-      ${tickerHTML()}
-    </div>
+    <div class="stage" data-live="stage">${stageHTML()}</div>
     <div class="watch-tabs" role="tablist" aria-label="구경꾼 화면 전환">
       <button class="watch-tab ${S.watchTab === 'lounge' ? 'on' : ''}" data-act="watch-tab" data-tab="lounge" role="tab">📺 본채팅방 <small>읽기 전용</small></button>
       <button class="watch-tab ${S.watchTab === 'audience' ? 'on' : ''}" data-act="watch-tab" data-tab="audience" role="tab">🍿 구경꾼 창</button>
@@ -1121,22 +1242,22 @@ function audienceScreen() {
       <div class="watch-cols">
         <section class="watch-pane pane-lounge ${S.watchTab === 'lounge' ? 'active' : ''}" aria-label="본채팅방 읽기 전용">
           <div class="pane-head">
-            <div class="section-head"><h2>전체 급벙개 라운지</h2><span class="muted">${onlineCount()}/${ROSTER.length} 접속</span></div>
+            <div class="section-head"><h2>전체 급벙개 라운지</h2><span class="muted" data-live="watch-online">${onlineCount()}/${ROSTER.length} 접속</span></div>
             <p class="pane-note">👀 구경꾼은 읽기만 해요 · 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
             ${ageLegend()}
           </div>
-          <div class="pane-msgs" data-pane-msgs="lounge">
+          <div class="pane-msgs" data-pane-msgs="lounge" data-live="aud-lounge-msgs">
             ${anns.length ? annStack(anns) : ''}
             ${msgs.length ? msgs.map((m) => msgBubble(m)).join('') : emptyState('아직 인사가 없어요', '참가자들이 인사를 남기면 여기에 바로 보여요')}
           </div>
         </section>
         <section class="watch-pane pane-audience ${S.watchTab === 'audience' ? 'active' : ''}" aria-label="구경꾼 창">
           <div class="pane-head">
-            <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted">${audMsgs.length}개</span></div>
+            <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted" data-live="watch-aud-count">${audMsgs.length}개</span></div>
             <p class="pane-note">구경꾼끼리 편하게 수다 떠는 곳 · 여기서 한 말은 본채팅방에 보이지 않아요</p>
             ${ageLegend('', true)}
           </div>
-          <div class="pane-msgs" data-pane-msgs="audience">
+          <div class="pane-msgs" data-pane-msgs="audience" data-live="aud-pane-msgs">
             ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}
           </div>
           ${audienceComposer('구경꾼 창에 한마디 남겨 보세요')}
@@ -1176,7 +1297,7 @@ function hostWatchView() {
   const msgs = sortedAudienceChat();
   const apps = sortedAudienceApps();
   return `<section class="pad">
-    <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted">${apps.length}명 접수</span></div>
+    <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted" data-live="watch-app-count">${apps.length}명 접수</span></div>
     <p class="section-note">방청 신청서는 <code>studio_s3/audience_applications</code> 로 따로 들어와요. 구경꾼 창은 <b>닉네임만 정하면 PIN 없이 바로 입장</b>이라, 신청서를 낸 분에게 구경꾼 링크를 보내 주면 돼요.</p>
     <div class="roster-tools">
       <button class="btn small primary" data-act="copy-watch-apply-url">📝 방청 신청서 링크 복사</button>
@@ -1184,14 +1305,16 @@ function hostWatchView() {
       <button class="btn small ghost" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
       <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내 문구</button>
     </div>
-    ${
-      apps.length
-        ? `<div class="card watch-apps">${apps.map((a) => audienceAppRow(a)).join('')}</div>`
-        : `<div class="card"><p class="muted">아직 방청 신청서가 없어요. 방청 신청서 링크를 공유해 보세요.</p></div>`
-    }
+    <div class="card watch-apps" data-live="watch-apps">
+      ${
+        apps.length
+          ? apps.map((a) => audienceAppRow(a)).join('')
+          : '<p class="muted">아직 방청 신청서가 없어요. 방청 신청서 링크를 공유해 보세요.</p>'
+      }
+    </div>
   </section>
   <section class="pad watch-chat-head">
-    <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted">${msgs.length}개 · 구경꾼 전용</span></div>
+    <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 구경꾼 전용</span></div>
     <p class="section-note">구경꾼들은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요.</p>
     ${ageLegend('', true)}
     <div class="quick-row">
@@ -1200,7 +1323,7 @@ function hostWatchView() {
         .join('')}
     </div>
   </section>
-  <section class="msgs">
+  <section class="msgs" data-live="host-watch-msgs">
     ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 대화가 없어요', '구경꾼 링크를 공유하면 여기에 바로 보여요')}
   </section>
   ${audienceComposer('사회자로 구경꾼 창에 말 걸기')}`;
@@ -1223,7 +1346,7 @@ function loungeView() {
   <section class="pad">
     <div class="section-head">
       <h2>전체 급벙개 라운지</h2>
-      <span class="muted">${onlineCount()}/${ROSTER.length} 접속</span>
+      <span class="muted" data-live="lounge-online">${onlineCount()}/${ROSTER.length} 접속</span>
     </div>
     <p class="section-note">${
       isHost
@@ -1231,9 +1354,9 @@ function loungeView() {
         : '🔒 닉네임으로만 대화해요. 실명·연락처는 남기지 마세요. 사회자만 참가자 정보를 확인합니다.'
     }</p>
     ${ageLegend()}
-    ${anns.length ? annStack(anns) : ''}
+    <div data-live="lounge-anns">${anns.length ? annStack(anns) : ''}</div>
   </section>
-  <section class="msgs">
+  <section class="msgs" data-live="lounge-msgs">
     ${
       msgs.length
         ? msgs.map((m) => msgBubble(m)).join('')
@@ -1311,17 +1434,19 @@ function safeImg(src) {
   return typeof src === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(src) ? src : '';
 }
 
+function composerPreview(pending) {
+  return `<div class="composer-preview" data-slot="extra">
+        <img src="${pending}" alt="첨부한 사진 미리보기">
+        <div class="preview-meta"><b>사진 1장</b><span>보내기를 누르면 함께 올라가요</span></div>
+        <button class="preview-x" type="button" data-act="cancel-photo" aria-label="사진 첨부 취소">✕</button>
+      </div>`;
+}
+
 function composer(kind, placeholder, inputId, opts = {}) {
   const maxLen = opts.maxLen || MAX_MSG;
   const reply = kind === 'lounge' && S.replyTo ? replyBar(S.replyTo) : '';
   const pending = opts.photo ? safeImg(S.pendingImg) : '';
-  const preview = pending
-    ? `<div class="composer-preview">
-        <img src="${pending}" alt="첨부한 사진 미리보기">
-        <div class="preview-meta"><b>사진 1장</b><span>보내기를 누르면 함께 올라가요</span></div>
-        <button class="preview-x" type="button" data-act="cancel-photo" aria-label="사진 첨부 취소">✕</button>
-      </div>`
-    : '';
+  const preview = pending ? composerPreview(pending) : '';
   const photoBtn = opts.photo
     ? `<button class="photo-btn" type="button" data-act="pick-photo" aria-label="사진 첨부">📷</button>
     <input id="loungePhoto" class="photo-input" type="file" accept="image/*" tabindex="-1" aria-hidden="true">`
@@ -1344,7 +1469,7 @@ function composer(kind, placeholder, inputId, opts = {}) {
 function replyBar(reply) {
   const who = reply.pid ? nameOf(reply.pid) : reply.sender || '알 수 없음';
   const cls = reply.pid ? ageClassOf(reply.pid) : 'age-50';
-  return `<div class="composer-reply">
+  return `<div class="composer-reply" data-slot="extra">
     <span class="cr-icon" aria-hidden="true">↩</span>
     <div class="cr-meta">
       <b class="name-age ${cls}">${esc(who)}에게 답장</b>
@@ -2052,8 +2177,8 @@ function annView() {
         .join('')}
     </div>
 
-    <div class="section-head"><h2>보낸 공지</h2><span class="muted">${anns.length}개</span></div>
-    <div class="ann-list">
+    <div class="section-head"><h2>보낸 공지</h2><span class="muted" data-live="ann-count">${anns.length}개</span></div>
+    <div class="ann-list" data-live="ann-list">
       ${
         anns.length
           ? anns
@@ -2111,10 +2236,10 @@ function chatScreen() {
   return `
     <header class="chat-head">
       <button class="icon-btn" data-act="close-chat" aria-label="뒤로">←</button>
-      <div class="chat-title"><b>${titleHtml}</b><span class="chat-sub">${subHtml}</span></div>
+      <div class="chat-title" data-live="chat-title"><b>${titleHtml}</b><span class="chat-sub">${subHtml}</span></div>
       ${isHostThread && S.me.role === 'host' ? '' : '<span class="badge lock-badge">🔒</span>'}
     </header>
-    <main class="scroll chat-scroll" id="scroll">
+    <main class="scroll chat-scroll" id="scroll" data-live="chat-msgs">
       <div class="chat-intro">
         ${
           isHostThread
@@ -2224,6 +2349,29 @@ function wireEvents() {
     } else if (el.id === 'watchInput') {
       S.drafts.watch = el.value;
     }
+  });
+
+  // 한글 IME 조합 상태 추적 — 조합 중에는 입력창 DOM 을 건드리지 않습니다
+  document.addEventListener('compositionstart', () => {
+    S.composing = true;
+  });
+  document.addEventListener('compositionend', () => {
+    S.composing = false;
+    if (S.pendingLive) {
+      S.pendingLive = false;
+      scheduleRender();
+    }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      if (isTypingInScreen()) return;
+      // 입력칸 밖으로 나가면 조합 상태가 남지 않게 정리하고, 미뤄 둔 렌더를 흘려보냅니다
+      S.composing = false;
+      if (S.pendingLive) {
+        S.pendingLive = false;
+        scheduleRender();
+      }
+    }, 0);
   });
 
   document.addEventListener('keydown', (e) => {

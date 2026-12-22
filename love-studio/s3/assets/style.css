@@ -386,6 +386,7 @@ p {
   border: 1.5px solid var(--line);
   border-radius: 13px;
   padding: 12px 13px;
+  font-size: 16px; /* iOS Safari 자동 확대 방지 */
   outline: none;
   margin-bottom: 10px;
 }
@@ -1432,7 +1433,8 @@ p {
   border: 1.5px solid var(--line);
   border-radius: 999px;
   padding: 11px 15px;
-  font-size: 14px;
+  /* iOS Safari 는 입력칸 폰트가 16px 미만이면 포커스 때 화면을 확대·점프시켜요 */
+  font-size: 16px;
   outline: none;
 }
 .chat-input:focus {
