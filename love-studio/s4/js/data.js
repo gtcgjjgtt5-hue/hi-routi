@@ -374,7 +374,7 @@ export function watchInviteText() {
   return `🍿 사랑의 스튜디오 4기 구경꾼 창\n본채팅방은 읽기만, 구경꾼끼리 따로 수다 떨 수 있어요!\n스레드 아이디는 본인 확인용(비공개) · 채팅방엔 원하는 새 닉네임만 보여요\n${watchUrl()}`;
 }
 
-/** 방청(구경꾼) 신청서 링크 — /love-studio/s3/watch-apply/ */
+/** 방청(구경꾼) 신청서 링크 — /love-studio/s4/watch-apply/ */
 export function watchApplyUrl() {
   return `${pageBaseUrl()}watch-apply/`;
 }

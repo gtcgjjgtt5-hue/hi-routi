@@ -136,14 +136,14 @@ function renderForm() {
         <label for="f-handle">스레드 아이디 <span class="req">필수</span></label>
         <input class="apply-input" id="f-handle" name="handle" type="text" inputmode="text" autocomplete="off"
           autocapitalize="off" spellcheck="false" maxlength="31" placeholder="kimmalgug (앞에 @는 빼도 돼요)">
-        <div class="field-msg" id="msg-handle">같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요</div>
+        <div class="field-msg" id="msg-handle">본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 같은 아이디로 다시 보내도 번호는 그대로예요</div>
       </div>
 
       <div class="field">
         <label for="f-nick">방에서 보일 닉네임 <span class="opt-inline">선택</span></label>
         <input class="apply-input" id="f-nick" name="nick" type="text" maxlength="10" autocomplete="off"
-          placeholder="예: 말국 (비우면 남자 3호처럼 번호로 보여요)">
-        <div class="field-msg">채팅에 이 이름으로 보여요 · 실제 이름 아니어도 괜찮아요</div>
+          placeholder="예: 말국 (비우면 남자 1호처럼 번호로 보여요)">
+        <div class="field-msg">채팅에는 남자 N호·여자 N호로만 보여요 · 비워도 괜찮아요</div>
       </div>
 
       <div class="field">
@@ -214,7 +214,7 @@ function bindForm() {
   handle.addEventListener('input', (e) => {
     e.target.value = e.target.value.replace(/^\s*@+/, '');
     e.target.classList.remove('invalid');
-    setMsg('handle', '같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요');
+    setMsg('handle', '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 같은 아이디로 다시 보내도 번호는 그대로예요');
   });
   region.addEventListener('input', (e) => {
     e.target.classList.remove('invalid');
@@ -352,7 +352,7 @@ async function onSubmit(e) {
     setMsg(
       k,
       k === 'handle'
-        ? '같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요'
+        ? '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 같은 아이디로 다시 보내도 번호는 그대로예요'
         : k === 'team'
         ? '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요'
         : k === 'age'
