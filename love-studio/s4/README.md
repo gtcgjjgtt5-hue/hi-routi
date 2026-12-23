@@ -9,18 +9,27 @@ Firebase 경로는 `studio_s4/` 만 읽고 씁니다. 기존 기수의 데이터
 | --- | --- |
 | 참가 신청서 (DM으로 받는 링크) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/apply/` |
 | 🍿 방청(구경꾼) 신청서 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/watch-apply/` |
-| 4기 방 입장 (공통 · 현장 즉시 입장 가능) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1` |
-| 4기 방 입장 (번호 배정 후 개인 초대 링크) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1&code=m1-1460` |
+| 4기 방 입장 안내 (바로 입장 불가 · 신청서·승인 코드 화면) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1` |
+| 4기 방 입장 (사회자 수락 후 받은 개인 초대 링크) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1&code=w3-8241` |
 | 🍿 구경꾼(방청객) 창 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1&watch=1` |
 | 사회자 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1&host=1990` (비밀번호 `1990`) |
 | 체험 모드 (이 기기에서만) | 위 주소 뒤에 `?demo=1` (예: `?live=1&demo=1`) |
 
-개인 초대 코드는 `번호-PIN` 형식입니다 (`m1-1460` = 남자 1호, PIN 1460).
+개인 초대 코드는 `번호-PIN` 형식입니다 (`w3-8241` = 여자 3호, PIN 8241).
+
+## 🛡️ 4기 사회자 수락 승인제 (신청 → 수락 → 번호 발급)
+
+- **신청서 `/s4/apply/`**: 제출하면 `studio_s4/applications/{id}` 에 **`status:"pending"`** 으로만 저장돼요. 번호·PIN·`participants` 레코드는 만들지 않아요. 완료 화면에는 "신청서가 접수됐어요! 사회자가 확인 후 수락하면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요." 안내만 보여요(번호·PIN·입장 버튼 없음).
+- **사회자 신청서 탭**: 상태 필터 `전체` · `⏳ 대기 중` · `✅ 수락됨` · `🚫 보류/제외` 와 카드별 상태 배지.
+  - **`✅ 수락 (번호 발급)`** — `counters/{side}` 트랜잭션으로 그 성별의 다음 번호를 뽑아 4자리 PIN과 함께 `studio_s4/participants/{id}` 에 등록하고, 신청서에 `status:"assigned"` · `pid` · `num` · `pin` · `assignedAt` 을 기록해요.
+  - **`🚫 거절/제외`** — 신청서에 `status:"rejected"` 만 표시해요(번호·PIN 미발급, 참가자 미등록).
+  - 수락된 카드에는 `여자 3호 · 구단 · PIN` 과 **`📋 개인 초대 링크 복사`** 버튼(`https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s4/?live=1&code={pid}-{pin}`)이 나와요.
+- **본채팅방 입장**: 현장 직접 입장 폼은 닫혔어요. `?live=1` 로 들어오면 "4기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요" 안내 + 신청서 바로가기 + 승인 코드(또는 번호+PIN) 로그인만 열려요.
 
 ## 4기에서 새로 바뀐 것
 
 - **매 기수 완전 분리** — Firebase `studio_s4/` · localStorage `ls.s4.*` · 체험 데이터 `love-studio-s4.demo.v1`.
-- **스레드 아이디 & 성별 무조건 필수** — `/s4/apply/`, `/s4/watch-apply/`, 본채팅방 **현장 입장 폼** 모두 스레드 아이디(영문·숫자·밑줄(_)·마침표(.) 2~30자, @ 없이)와 성별을 골라야 제출돼요. 기본 선택 없음.
+- **스레드 아이디 & 성별 무조건 필수** — `/s4/apply/`, `/s4/watch-apply/` 모두 스레드 아이디(영문·숫자·밑줄(_)·마침표(.) 2~30자, @ 없이)와 성별을 골라야 제출돼요. 기본 선택 없음.
 - **응원 구단 선택(필수) & 표시** — KBO 10개 구단(삼성·LG·KIA·두산·롯데·한화·SSG·KT·NC·키움) + `야구 안 봄/기타`. 신청서·현장 입장에서 고르고, `남자 N호`/`여자 N호` 옆에 작은 구단 칩으로 표시돼요.
 - **본채팅방 번호 고정** — `nameOf(id)` 는 항상 `남자 N호` / `여자 N호` (커스텀 닉네임 표시 안 함).
 - **성별 색 통일** — 남자 하늘 `#5cc8ff` · 여자 핑크 `#ff6fa9` · 성별 없는 구경꾼/기타는 중립색.
@@ -46,7 +55,7 @@ Firebase 경로는 `studio_s4/` 만 읽고 씁니다. 기존 기수의 데이터
 ## Firebase 경로 (4기 전용)
 
 ```
-studio_s4/applications          ← 4기 참가 신청서 (스레드 아이디 포함, 여기에만 저장)
+studio_s4/applications          ← 4기 참가 신청서 (스레드 아이디 포함, 여기에만 저장 · status: pending/assigned/rejected)
 studio_s4/audience_applications ← 🍿 방청 신청서 (handle 비공개 · nick 공개)
 studio_s4/participants          ← 입장·배정된 참가자 (번호·성별·구단·나이대·PIN·소개·handle)
 studio_s4/counters              ← 성별별 마지막 번호 (m / w)
