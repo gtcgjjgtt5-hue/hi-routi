@@ -3322,8 +3322,11 @@ body.watching .phone {
   color: var(--ink-2);
 }
 .watch-chat-head {
-  padding-top: 2px;
+  padding-top: 12px;
   padding-bottom: 0;
+}
+.watch-apps-sec {
+  border-top: 1.5px dashed var(--line);
 }
 
 /* ---- 대화 더 보기 (처음엔 최근 200건만 보여 주고 200건씩 펼침) ---- */

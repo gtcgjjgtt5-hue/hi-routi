@@ -1478,7 +1478,22 @@ function hostWatchView() {
   const watch = pagedMessages(audienceChatAll(), S.audLimit);
   const msgs = watch.msgs;
   const apps = sortedAudienceApps();
-  return `<section class="pad">
+  return `<section class="pad watch-chat-head">
+    <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 응원단 전용</span></div>
+    <p class="section-note">응원단은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 응원단 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
+    ${genderLegend('', true)}
+    <div class="quick-row">
+      ${['🍿 응원단 여러분 환영합니다! 편하게 응원해 주세요', '곧 결과 발표! 응원단 여러분도 두근두근 ✨']
+        .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
+        .join('')}
+    </div>
+  </section>
+  <section class="msgs" data-live="host-watch-msgs">
+    ${loadMoreButton(watch.remain, 'audience')}
+    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}
+  </section>
+  ${audienceComposer('사회자로 응원단 창에 말 걸기')}
+  <section class="pad watch-apps-sec">
     <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted" data-live="watch-app-count">${apps.length}명 접수</span></div>
     <p class="section-note">방청 신청서는 <code>studio_s4/audience_applications</code> 로 따로 들어와요. 응원단 창은 <b>닉네임만 정하면 PIN 없이 바로 입장</b>이라, 신청서를 낸 분에게 응원단 링크를 보내 주면 돼요.</p>
     <div class="roster-tools">
@@ -1494,22 +1509,7 @@ function hostWatchView() {
           : '<p class="muted">아직 방청 신청서가 없어요. 방청 신청서 링크를 공유해 보세요.</p>'
       }
     </div>
-  </section>
-  <section class="pad watch-chat-head">
-    <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 응원단 전용</span></div>
-    <p class="section-note">응원단은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 응원단 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
-    ${genderLegend('', true)}
-    <div class="quick-row">
-      ${['🍿 응원단 여러분 환영합니다! 편하게 응원해 주세요', '곧 결과 발표! 응원단 여러분도 두근두근 ✨']
-        .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
-        .join('')}
-    </div>
-  </section>
-  <section class="msgs" data-live="host-watch-msgs">
-    ${loadMoreButton(watch.remain, 'audience')}
-    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}
-  </section>
-  ${audienceComposer('사회자로 응원단 창에 말 걸기')}`;
+  </section>`;
 }
 
 /* ---------------- 참가자 화면 ---------------- */
