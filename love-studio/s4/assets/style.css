@@ -3644,7 +3644,6 @@ body.watching .phone {
    4기 채팅 입력 안정화 (app.js v=17)
    · iOS Safari 키보드 높이에 맞춘 앱 높이(--app-h, app.js 가 visualViewport 로 갱신)
    · 문서(body) 스크롤을 잠가 키보드가 올라올 때 화면이 튕기지 않게
-   · 사회자 🍿 응원단 탭 입력창은 스크롤 영역 바닥에 고정 (🍿 응원단 창 → 입력창 → 📝 방청 신청서 순서 유지)
    ============================================================ */
 html.s4-app,
 html.s4-app body {
@@ -3667,10 +3666,4 @@ html.s4-app body.watching .phone {
   html.s4-app body.watching .phone {
     height: calc(var(--app-h, 100dvh) - 28px);
   }
-}
-.scroll > .watch-composer {
-  position: sticky;
-  bottom: 0;
-  z-index: 5;
-  background: var(--cream);
 }

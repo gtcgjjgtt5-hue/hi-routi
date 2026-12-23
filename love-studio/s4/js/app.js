@@ -729,7 +729,7 @@ function openRoomChat(roomId) {
 function isBottomView() {
   if (!S.me) return false;
   if (S.chat) return true;
-  if (S.me.role === 'host') return S.hostTab === 'lounge' || S.hostTab === 'watch';
+  if (S.me.role === 'host') return S.hostTab === 'lounge';
   return S.me.role === 'participant' && S.tab === 'lounge';
 }
 
