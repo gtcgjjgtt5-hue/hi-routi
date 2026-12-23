@@ -217,6 +217,9 @@ const S = {
   renderQueued: false,
   presenceSig: '',
   composing: false, // 한글 IME 조합 중(compositionstart~compositionend)
+  compGuardUntil: 0, // 조합 종료 직후 잠깐(performance.now) — 뒤따라오는 input 전에 초안이 입력칸을 덮지 않게
+  compTimer: null, // compositionend 가 유실됐을 때를 위한 안전 타이머
+  viewportH: 0, // visualViewport 기준 화면 높이(--app-h) — iOS 키보드 높이 대응
   lastKey: '', // 마지막으로 전체 그린 화면 구조 키
   pendingLive: false, // 입력 중이라 미뤄 둔 실시간 렌더
   roomRead: {}, // 매칭방별 마지막으로 읽은 시각(기기 localStorage) — 안 읽음 배지 계산용
@@ -240,6 +243,7 @@ async function boot() {
     await S.store.set('', demoTemplate());
   }
 
+  setupViewport();
   wireEvents();
 
   // 참가자 명단(studio_s4/participants)은 로그인 전에도 계속 구독해요
@@ -725,8 +729,51 @@ function openRoomChat(roomId) {
 function isBottomView() {
   if (!S.me) return false;
   if (S.chat) return true;
-  if (S.me.role === 'host') return S.hostTab === 'lounge';
+  if (S.me.role === 'host') return S.hostTab === 'lounge' || S.hostTab === 'watch';
   return S.me.role === 'participant' && S.tab === 'lounge';
+}
+
+/** iOS Safari 키보드 높이에 맞춰 앱 높이를 맞춥니다 (100dvh 는 키보드 높이를 모릅니다)
+    · --app-h 를 visualViewport.height 로 계속 갱신 → 입력창이 키보드에 가리지 않고 화면이 튀지 않아요 */
+function setupViewport() {
+  const root = document.documentElement;
+  root.classList.add('s4-app');
+  const vv = window.visualViewport;
+  const apply = () => {
+    const raw = vv ? vv.height : window.innerHeight;
+    const h = Math.max(240, Math.round(raw || window.innerHeight || 0));
+    const prev = S.viewportH;
+    S.viewportH = h;
+    // 키보드가 올라와 화면이 줄기 전에 '바닥을 보고 있었는지'를 먼저 기억해 둡니다
+    const keepBottom = prev && h < prev - 40 && S.nearBottom && isBottomView();
+    const keepAud = prev && h < prev - 40 && S.watchNear.audience !== false;
+    root.style.setProperty('--app-h', `${h}px`);
+    // iOS Safari 가 키보드 때문에 문서를 밀어 올린 경우 되돌립니다 (화면 튕김 방지)
+    if (vv && vv.offsetTop > 1) {
+      window.scrollTo(0, 0);
+    }
+    // 화면이 줄어든 뒤에도 바닥을 보고 있던 대화는 바닥을 그대로 유지
+    if (prev && h < prev - 40) {
+      requestAnimationFrame(() => {
+        if (keepBottom) {
+          const sc = document.getElementById('scroll');
+          if (sc) sc.scrollTop = sc.scrollHeight;
+          S.nearBottom = true;
+        }
+        if (S.me && S.me.role === 'audience') {
+          if (keepAud) S.watchNear.audience = true;
+          stickWatchPanes();
+        }
+      });
+    }
+  };
+  if (vv) {
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+  }
+  window.addEventListener('resize', apply);
+  window.addEventListener('orientationchange', () => setTimeout(apply, 150));
+  apply();
 }
 
 function scheduleRender() {
@@ -768,9 +815,30 @@ function isTypingInScreen() {
   return tag === 'INPUT' || tag === 'TEXTAREA';
 }
 
-/** 입력창 값을 S.drafts 와 맞춥니다 (조합 중에는 절대 건드리지 않음) */
+/** 입력칸 id → S.drafts 키 (채팅 입력칸 + 공지 입력칸) */
+function draftKeyOf(id) {
+  if (id === 'loungeInput') return 'lounge';
+  if (id === 'chatInput') return 'chat';
+  if (id === 'watchInput') return 'watch';
+  if (id === 'annInput') return 'ann';
+  return null;
+}
+
+/** 채팅 입력창(라운지·1:1·응원단)인지 — Enter 전송 규칙을 적용할 입력칸 */
+function isChatInputId(id) {
+  return id === 'loungeInput' || id === 'chatInput' || id === 'watchInput';
+}
+
+/** 입력칸의 현재 값을 초안에 그대로 반영 (조합 중간값 포함) */
+function readDraft(el) {
+  const key = el && draftKeyOf(el.id);
+  if (key) S.drafts[key] = el.value;
+}
+
+/** 입력창 값을 S.drafts 와 맞춥니다 (조합 중·조합 직후에는 절대 건드리지 않음) */
 function syncDrafts() {
   if (S.composing) return;
+  if (S.compGuardUntil && performance.now() < S.compGuardUntil) return;
   [
     ['loungeInput', S.drafts.lounge],
     ['chatInput', S.drafts.chat],
@@ -781,6 +849,13 @@ function syncDrafts() {
     if (!el) return;
     const v = draft || '';
     if (el.value === v) return;
+    // 사용자가 지금 입력 중인 칸의 값은 입력칸이 주인 — 초안이 비었을 때(전송 직후)만 비워요
+    if (el === document.activeElement) {
+      if (v !== '') return;
+      el.value = '';
+      if (el.tagName === 'TEXTAREA') growChatInput(el);
+      return;
+    }
     el.value = v;
     if (el.tagName === 'TEXTAREA') growChatInput(el);
   });
@@ -792,11 +867,15 @@ function patchComposerExtras(screen) {
   if (!form) return;
   const field = form.querySelector('.chat-input');
   if (!field) return;
-  form.querySelectorAll('[data-slot="extra"]').forEach((n) => n.remove());
   const reply = S.replyTo ? replyBar(S.replyTo) : '';
   const pending = S.me && S.me.role === 'host' ? safeImg(S.pendingImg) : '';
   const preview = pending ? composerPreview(pending) : '';
-  if (reply || preview) field.insertAdjacentHTML('beforebegin', reply + preview);
+  const html = reply + preview;
+  // 바뀐 게 없으면 DOM 을 그대로 둬요 (입력창 위쪽 레이아웃·포커스 흔들림 방지)
+  if ((form.dataset.extrasSig || '') === html) return;
+  form.dataset.extrasSig = html;
+  form.querySelectorAll('[data-slot="extra"]').forEach((n) => n.remove());
+  if (html) field.insertAdjacentHTML('beforebegin', html);
 }
 
 /**
@@ -826,7 +905,7 @@ function patchScreen() {
   regions.forEach((n) => {
     const key = n.getAttribute('data-live');
     const old = screen.querySelector(`[data-live="${key}"]`);
-    if (old) old.innerHTML = n.innerHTML;
+    if (old) replaceLiveRegion(old, n.innerHTML);
   });
   patchComposerExtras(screen);
   syncDrafts();
@@ -842,6 +921,22 @@ function patchScreen() {
   S.scrollTo = null;
   applyScrollAnchor();
   return true;
+}
+
+/**
+ * [data-live] 영역 하나를 조심스럽게 갈아끼웁니다.
+ * · 내용이 같으면 DOM 을 그대로 둬요 (불필요한 재배치·포커스 흔들림 방지)
+ * · 대화 목록 끝에 새 말풍선만 붙은 경우(기존 내용이 새 내용의 앞부분)에는
+ *   기존 말풍선(사진·애니메이션)을 유지한 채 뒤에만 덧붙여요
+ */
+function replaceLiveRegion(old, html) {
+  const prev = old.innerHTML;
+  if (prev === html) return;
+  if (prev && html.length > prev.length && html.startsWith(prev)) {
+    old.insertAdjacentHTML('beforeend', html.slice(prev.length));
+    return;
+  }
+  old.innerHTML = html;
 }
 
 function render(opts = {}) {
@@ -863,8 +958,9 @@ function render(opts = {}) {
     if (patchScreen()) return;
   }
 
-  // 실시간 갱신인데 지금 입력 중이고 부분 갱신이 안 되는 화면이면 입력이 끝날 때까지 미룹니다
-  if (opts.live && key === S.lastKey && (S.composing || isTypingInScreen())) {
+  // 부분 갱신이 안 되는 경우라도 지금 입력 중이면 화면 전체를 다시 그리지 않고 기다립니다
+  // (한글 조합 중 screen.innerHTML 교체 = 조합 깨짐·오타·커서 튕김의 주범)
+  if (key === S.lastKey && (S.composing || isTypingInScreen())) {
     S.pendingLive = true;
     return;
   }
@@ -1383,10 +1479,14 @@ function audienceBubble(m) {
   </div>`;
 }
 
+/** 모바일 브라우저 자동완성·자동대문자·맞춤법 보정을 꺼서 한글 입력을 방해하지 않게 */
+const CHAT_INPUT_ATTRS =
+  'autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" data-form-type="other" data-lpignore="true" aria-autocomplete="none"';
+
 function audienceComposer(placeholder, inputId = 'watchInput') {
   return `<form class="composer watch-composer" data-form="watch">
     <input id="${inputId}" name="text" class="chat-input" type="text" maxlength="${MAX_MSG}"
-      placeholder="${esc(placeholder)}" autocomplete="off" value="${esc(S.drafts.watch || '')}">
+      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS} value="${esc(S.drafts.watch || '')}">
     <button class="send" type="submit" aria-label="보내기">↑</button>
   </form>`;
 }
@@ -1646,10 +1746,10 @@ function composer(kind, placeholder, inputId, opts = {}) {
     : '';
   const field = opts.multiline
     ? `<textarea id="${inputId}" name="text" class="chat-input chat-input-multi" rows="1" maxlength="${maxLen}"
-      placeholder="${esc(placeholder)}" autocomplete="off">${esc(S.drafts[kind] || '')}</textarea>`
+      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS}>${esc(S.drafts[kind] || '')}</textarea>`
     : `<input id="${inputId}" name="text" class="chat-input" type="text" maxlength="${maxLen}"
-      placeholder="${esc(placeholder)}" autocomplete="off" value="${esc(S.drafts[kind] || '')}">`;
-  return `<form class="composer" data-form="${kind}">
+      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS} value="${esc(S.drafts[kind] || '')}">`;
+  return `<form class="composer" data-form="${kind}" data-extras-sig="${esc(reply + preview)}">
     ${reply}
     ${preview}
     ${photoBtn}
@@ -2511,7 +2611,7 @@ function annView() {
   return `<section class="pad">
     <div class="section-head"><h2>방송하기</h2></div>
     <form class="ann-form" data-form="ann">
-      <textarea id="annInput" name="text" class="text-area" rows="6" maxlength="${ANN_MAX}" placeholder="전체 공지를 입력하세요 (여러 줄 그대로 보여요)">${esc(S.drafts.ann || '')}</textarea>
+      <textarea id="annInput" name="text" class="text-area" rows="6" maxlength="${ANN_MAX}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="전체 공지를 입력하세요 (여러 줄 그대로 보여요)">${esc(S.drafts.ann || '')}</textarea>
       <button class="btn primary block" type="submit">📢 전체에게 보내기</button>
     </form>
     <div class="quick-row">
@@ -2624,6 +2724,8 @@ function wireEvents() {
     const form = e.target.closest('form[data-form]');
     if (!form) return;
     e.preventDefault();
+    // 한글 조합 중(Enter 확정 키 등)에는 보내지 않아요 — 잘린 글자·중복 전송 방지
+    if (S.composing) return;
     handleSubmit(form.dataset.form, form);
   });
 
@@ -2666,12 +2768,21 @@ function wireEvents() {
   document.addEventListener('input', (e) => {
     const el = e.target;
     if (!el || !el.id) return;
-    if (el.id === 'loungeInput') {
-      S.drafts.lounge = el.value;
-      growChatInput(el);
-    } else if (el.id === 'chatInput') S.drafts.chat = el.value;
-    else if (el.id === 'annInput') S.drafts.ann = el.value;
-    else if (el.id === 'fHandle') S.entry.form.handle = el.value;
+    if (draftKeyOf(el.id)) {
+      // 입력칸의 현재 값(조합 중간값 포함)을 초안에 그대로 반영
+      readDraft(el);
+      if (el.id === 'loungeInput' && !S.composing) {
+        // 한글 조합 중에는 높이를 건드리지 않아요 (일부 모바일에서 조합이 끊기거나 커서가 튕김)
+        growChatInput(el);
+      }
+      // 입력 중이라 미뤄 둔 실시간 갱신을 조합이 아닐 때만 흘려보내요
+      if (S.pendingLive && !S.composing) {
+        S.pendingLive = false;
+        scheduleRender();
+      }
+      return;
+    }
+    if (el.id === 'fHandle') S.entry.form.handle = el.value;
     else if (el.id === 'fNick') S.entry.form.nick = el.value;
     else if (el.id === 'fIntro') S.entry.form.intro = el.value;
     else if (el.id === 'fPin') {
@@ -2692,27 +2803,60 @@ function wireEvents() {
       S.entry.watch.handle = el.value;
     } else if (el.id === 'wNick') {
       S.entry.watch.nick = el.value;
-    } else if (el.id === 'watchInput') {
-      S.drafts.watch = el.value;
     }
   });
 
   // 한글 IME 조합 상태 추적 — 조합 중에는 입력창 DOM 을 건드리지 않습니다
+  const resetCompTimer = () => {
+    if (S.compTimer) clearTimeout(S.compTimer);
+    S.compTimer = setTimeout(() => {
+      S.compTimer = null;
+      S.composing = false;
+    }, 4000);
+  };
   document.addEventListener('compositionstart', () => {
     S.composing = true;
+    S.compGuardUntil = 0;
+    resetCompTimer();
   });
-  document.addEventListener('compositionend', () => {
+  document.addEventListener('compositionupdate', () => {
+    resetCompTimer();
+  });
+  document.addEventListener('compositionend', (e) => {
+    if (S.compTimer) {
+      clearTimeout(S.compTimer);
+      S.compTimer = null;
+    }
     S.composing = false;
+    // Safari/iOS 는 compositionend 뒤에 마지막 input 이 따로 옵니다.
+    // 그 사이 실시간 갱신이 초안으로 입력칸을 덮지 않도록 잠깐 유예하고,
+    // 조합이 확정된 현재 값을 바로 초안에 반영해 둡니다.
+    S.compGuardUntil = performance.now() + 80;
+    const el = e.target;
+    if (el && el.id && draftKeyOf(el.id)) {
+      readDraft(el);
+      if (el.id === 'loungeInput') growChatInput(el);
+    }
     if (S.pendingLive) {
       S.pendingLive = false;
       scheduleRender();
     }
+  });
+  // 키보드가 올라오며 입력칸에 포커스가 들어오면 응원단 창은 바닥 추적을 다시 켜요
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el && el.id === 'watchInput') S.watchNear.audience = true;
   });
   document.addEventListener('focusout', () => {
     setTimeout(() => {
       if (isTypingInScreen()) return;
       // 입력칸 밖으로 나가면 조합 상태가 남지 않게 정리하고, 미뤄 둔 렌더를 흘려보냅니다
       S.composing = false;
+      S.compGuardUntil = 0;
+      if (S.compTimer) {
+        clearTimeout(S.compTimer);
+        S.compTimer = null;
+      }
       if (S.pendingLive) {
         S.pendingLive = false;
         scheduleRender();
@@ -2721,16 +2865,21 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    // 라운지 입력창은 여러 줄이지만 Enter로 바로 보내고, 줄바꿈은 Shift+Enter
+    // Enter 전송 — 라운지(textarea, Shift+Enter 줄바꿈)·1:1·응원단 입력칸 공통
+    if (e.key !== 'Enter' && e.keyCode !== 13) return;
     const el = e.target;
-    if (e.key === 'Enter' && !e.shiftKey && el && el.id === 'loungeInput' && el.tagName === 'TEXTAREA') {
-      const form = el.closest('form');
-      if (form) {
-        e.preventDefault();
-        if (typeof form.requestSubmit === 'function') form.requestSubmit();
-        else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
-      }
-    }
+    if (!el || !el.id || !isChatInputId(el.id)) return;
+    // 한글 IME 조합 중의 Enter 는 '조합 확정'용 키예요 — 여기서 보내면 마지막 글자가 잘리거나
+    // 같은 글이 두 번 전송돼요. 브라우저 기본 동작(조합 확정)에 맡기고 전송하지 않습니다.
+    if (e.isComposing || e.keyCode === 229 || S.composing) return;
+    // Shift+Enter 는 줄바꿈
+    if (e.shiftKey) return;
+    const form = el.closest('form[data-form]');
+    if (!form) return;
+    // 암시적 제출(브라우저 기본)에 맡기지 않고 직접 한 번만 제출해요 (중복 전송 방지)
+    e.preventDefault();
+    if (typeof form.requestSubmit === 'function') form.requestSubmit();
+    else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
   });
 
   document.addEventListener(
@@ -3278,6 +3427,7 @@ async function handleSubmit(kind, form) {
     }
     const isHost = S.me.role === 'host';
     S.drafts.watch = '';
+    if (winput) winput.value = '';
     S.watchNear.audience = true;
     await S.store.push('audience/chat', {
       from: isHost ? 'host' : S.me.aid,
@@ -3332,6 +3482,10 @@ async function handleSubmit(kind, form) {
     S.replyTo = null;
     S.nearBottom = true;
     S.scrollTo = 'bottom';
+    if (input) {
+      input.value = '';
+      growChatInput(input);
+    }
     await sendLounge(msg);
     render();
     return;
@@ -3339,6 +3493,7 @@ async function handleSubmit(kind, form) {
 
   if (kind === 'chat') {
     S.drafts.chat = '';
+    if (input) input.value = '';
     const c = S.chat;
     if (!c) return;
     if (c.kind === 'host') {
@@ -3354,6 +3509,7 @@ async function handleSubmit(kind, form) {
   if (kind === 'ann') {
     if (S.me.role !== 'host') return;
     S.drafts.ann = '';
+    if (input) input.value = '';
     await sendAnnouncement(text);
     return;
   }
