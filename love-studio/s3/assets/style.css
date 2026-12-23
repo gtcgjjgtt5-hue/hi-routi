@@ -2539,27 +2539,24 @@ p {
 }
 
 /* ============================================================
-   3기 '급벙개' 전용 — 나이대 컬러 · 입장 폼 · 라운지 범례
+   3기 '급벙개' 전용 — 성별 컬러 · 입장 폼 · 라운지 범례
    ------------------------------------------------------------
-   20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드
+   남자 = 하늘색 · 여자 = 핑크색 (나이대와 무관)
+   성별을 모르는 구경꾼·옛 신청서 = 중립색(sex-none)
    ============================================================ */
 
 :root {
-  --age-20: #ff6fa9;
-  --age-30: #5cc8ff;
-  --age-40: #5ce68a;
-  --age-50: #ffd166;
-  --age-20-soft: #ffe0ed;
-  --age-30-soft: #dff4ff;
-  --age-40-soft: #ddfbe7;
-  --age-50-soft: #fff2d2;
-  --age-20-ink: #cf1c6f;
-  --age-30-ink: #0676ad;
-  --age-40-ink: #0e8540;
-  --age-50-ink: #8f6200;
+  --sex-m: #5cc8ff;
+  --sex-m-soft: #dff4ff;
+  --sex-m-ink: #0676ad;
+  --sex-w: #ff6fa9;
+  --sex-w-soft: #ffe0ed;
+  --sex-w-ink: #cf1c6f;
+  --sex-none-soft: #efe9e0;
+  --sex-none-ink: #6b5a50;
 }
 
-/* ---- 나이대 컬러 배지 (닉네임) ---- */
+/* ---- 성별 컬러 배지 (닉네임) ---- */
 .badge.age {
   color: #3a0b21;
   font-weight: 800;
@@ -2568,29 +2565,26 @@ p {
   text-shadow: none;
   box-shadow: 0 2px 5px -2px rgba(58, 46, 42, 0.35);
 }
-.badge.age.age-20 {
-  background: linear-gradient(180deg, #ff8ebe, #ff6fa9);
-  border-color: #ffa6cb;
-  color: #3d0a22;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 2px 6px -2px rgba(255, 111, 169, 0.65);
-}
-.badge.age.age-30 {
+.badge.age.sex-m {
   background: linear-gradient(180deg, #86d9ff, #5cc8ff);
   border-color: #a9e4ff;
   color: #042b3e;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 2px 6px -2px rgba(92, 200, 255, 0.65);
 }
-.badge.age.age-40 {
-  background: linear-gradient(180deg, #82efaa, #5ce68a);
-  border-color: #a8f3c2;
-  color: #063318;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 6px -2px rgba(92, 230, 138, 0.6);
+.badge.age.sex-w {
+  background: linear-gradient(180deg, #ff8ebe, #ff6fa9);
+  border-color: #ffa6cb;
+  color: #3d0a22;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 2px 6px -2px rgba(255, 111, 169, 0.65);
 }
-.badge.age.age-50 {
-  background: linear-gradient(180deg, #ffdd8a, #ffd166);
-  border-color: #ffe39c;
-  color: #3f2c05;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 2px 6px -2px rgba(255, 209, 102, 0.65);
+.badge.age.sex-none {
+  background: linear-gradient(180deg, #f3eee6, #e7dfd3);
+  border-color: #dbcfc0;
+  color: #5c4c42;
+  box-shadow: none;
+}
+.badge.age.sex-none .age-dot {
+  background: rgba(107, 90, 80, 0.5);
 }
 .badge.age .age-dot {
   width: 5px;
@@ -2619,25 +2613,22 @@ p {
   font-size: 12.5px;
 }
 
-/* ---- 평문 이름용 나이대 색 (인용·칩·제목 등 밝은 배경 위) ---- */
+/* ---- 평문 이름용 성별 색 (인용·칩·제목 등 밝은 배경 위) ---- */
 .name-age {
   font-weight: 700;
   font-style: normal;
 }
-.name-age.age-20 {
-  color: var(--age-20-ink);
+.name-age.sex-m {
+  color: var(--sex-m-ink);
 }
-.name-age.age-30 {
-  color: var(--age-30-ink);
+.name-age.sex-w {
+  color: var(--sex-w-ink);
 }
-.name-age.age-40 {
-  color: var(--age-40-ink);
-}
-.name-age.age-50 {
-  color: var(--age-50-ink);
+.name-age.sex-none {
+  color: var(--sex-none-ink);
 }
 
-/* ---- 나이대 범례 ---- */
+/* ---- 성별 컬러 범례 ---- */
 .age-legend {
   display: flex;
   flex-wrap: wrap;
@@ -2732,29 +2723,12 @@ p {
 .age-pick:active {
   transform: scale(0.96);
 }
-.age-pick.age-20.on {
-  background: linear-gradient(180deg, #ff8ebe, #ff6fa9);
-  border-color: #ffa6cb;
-  color: #3d0a22;
-  box-shadow: 0 3px 8px -4px rgba(255, 111, 169, 0.8);
-}
-.age-pick.age-30.on {
-  background: linear-gradient(180deg, #86d9ff, #5cc8ff);
-  border-color: #a9e4ff;
-  color: #042b3e;
-  box-shadow: 0 3px 8px -4px rgba(92, 200, 255, 0.8);
-}
-.age-pick.age-40.on {
-  background: linear-gradient(180deg, #82efaa, #5ce68a);
-  border-color: #a8f3c2;
-  color: #063318;
-  box-shadow: 0 3px 8px -4px rgba(92, 230, 138, 0.8);
-}
-.age-pick.age-50.on {
-  background: linear-gradient(180deg, #ffdd8a, #ffd166);
-  border-color: #ffe39c;
-  color: #3f2c05;
-  box-shadow: 0 3px 8px -4px rgba(255, 209, 102, 0.8);
+/* 나이대 선택 버튼은 색으로 나이대를 뜻하지 않아요 — 선택됨 표시만 중립색으로 */
+.age-pick.on {
+  background: linear-gradient(180deg, #5a4a43, #3a2e2a);
+  border-color: #3a2e2a;
+  color: #fff7ea;
+  box-shadow: 0 3px 8px -4px rgba(58, 46, 42, 0.6);
 }
 .jf-year {
   display: flex;
@@ -3045,21 +3019,7 @@ p {
    · 모바일(<900px): 위 탭으로 본채팅방 | 🍿 구경꾼 창 전환
    ============================================================ */
 
-/* 비공개(나이대 미공개) 구경꾼 색 */
-.badge.age.age-none {
-  background: #efe9e0;
-  border-color: #dbcfc0;
-  color: #6b5a50;
-  box-shadow: none;
-}
-.badge.age.age-none .age-dot {
-  background: rgba(107, 90, 80, 0.5);
-}
-.age-pick.age-none.on {
-  background: linear-gradient(180deg, #f3eee6, #e7dfd3);
-  border-color: #cfc1af;
-  color: #5c4c42;
-}
+/* 구경꾼(성별 미입력)은 중립색 .badge.age.sex-none 사용 */
 .age-picks.watch-age-picks {
   grid-template-columns: repeat(5, 1fr);
 }
@@ -3254,4 +3214,32 @@ body.watching .phone {
 .watch-chat-head {
   padding-top: 2px;
   padding-bottom: 0;
+}
+
+/* ---- 대화 더 보기 (처음엔 최근 200건만 보여 주고 200건씩 펼침) ---- */
+.load-more-row {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 10px;
+}
+.load-more-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px dashed #d9c6ad;
+  background: #fffbf2;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 2px 0 rgba(58, 46, 42, 0.05);
+  transition: transform 0.08s ease;
+}
+.load-more-btn b {
+  color: var(--pink-deep);
+  font-weight: 800;
+}
+.load-more-btn:active {
+  transform: scale(0.96);
 }

@@ -330,7 +330,7 @@ export function demoTemplate() {
     status: { round: 'r1', updatedAt: now },
     announcements: {
       a1: {
-        text: '3기 급벙개 환영합니다 💘 닉네임 색으로 나이대를 확인해요',
+        text: '3기 급벙개 환영합니다 💘 닉네임 색으로 성별을 확인해요 (남 하늘 · 여 핑크)',
         at: now - 1000 * 60 * 12,
       },
     },

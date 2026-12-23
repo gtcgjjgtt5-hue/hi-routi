@@ -4,8 +4,8 @@
    · 사전 신청·번호 배정 없음 → ?live=1 링크로 들어와 간단한
      입장 폼(성별·닉네임·나이대·한 줄 소개·PIN)을 내면 입장
    · 번호는 성별별 다음 번호(남자 1호, 여자 1호…)를 자동 배정
-   · 채팅 닉네임은 나이대 색으로 표시
-       20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드
+   · 채팅 닉네임·배지 색은 성별로 표시
+       남자 하늘 · 여자 핑크 (성별 모르는 구경꾼·옛 신청서는 중립색)
    · Firebase 경로는 studio_s3/ 만 사용 (1기·2기와 완전 분리)
    ============================================================ */
 
@@ -34,9 +34,9 @@ import {
   ageBandOfYear,
   ageKeyOf,
   ageLabelOf,
-  ageClassOf,
-  ageClassForBand,
   ageLabelForBand,
+  sexClassOf,
+  sexClassFor,
   ageCounts,
   nicknameTaken,
   checkPin,
@@ -57,8 +57,8 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=5';
-import { createStore, demoTemplate } from './store.js?v=4';
+} from './data.js?v=6';
+import { createStore, demoTemplate } from './store.js?v=5';
 import {
   computeMatches,
   tallyVotes,
@@ -67,7 +67,7 @@ import {
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=5';
+} from './matching.js?v=6';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -75,6 +75,30 @@ const $ = (sel, root = document) => root.querySelector(sel);
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ESC[c]);
+
+/** 대화 목록을 처음 보여 주는 건수 · '이전 대화 더 보기'를 누를 때마다 이만큼씩 더 붙입니다 */
+const PAGE_SIZE = 200;
+
+/** '더 보기'로 대화를 더 그린 뒤에도 보고 있던 위치를 유지하도록 스크롤 앵커를 적용 */
+function applyScrollAnchor() {
+  const a = S.anchor;
+  if (!a) return;
+  S.anchor = null;
+  let box = null;
+  if (S.me && S.me.role === 'audience') {
+    const paneKey = a.kind === 'audience' ? 'audience' : 'lounge';
+    box = document.querySelector(`[data-pane-msgs="${paneKey}"]`);
+    if (box) {
+      box.scrollTop = a.top + (box.scrollHeight - a.height);
+      S.watchNear[paneKey] = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+    }
+    return;
+  }
+  box = document.getElementById('scroll');
+  if (!box) return;
+  box.scrollTop = a.top + (box.scrollHeight - a.height);
+  S.nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+}
 
 const fmtTime = (ts) => {
   if (!ts) return '';
@@ -147,6 +171,9 @@ const S = {
   replyTo: null, // 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
   scrollTo: null,
   nearBottom: true,
+  loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 200건, 더 보기마다 +200)
+  audLimit: PAGE_SIZE, // 구경꾼 대화 표시 한도 (처음 200건, 더 보기마다 +200)
+  anchor: null, // '더 보기' 클릭 때 보고 있던 위치를 유지하기 위한 스크롤 앵커
   subs: [],
   participantsSub: null,
   presenceTimer: null,
@@ -705,6 +732,7 @@ function patchScreen() {
     else scrollEl.scrollTop = oldTop;
   }
   S.scrollTo = null;
+  applyScrollAnchor();
   return true;
 }
 
@@ -782,6 +810,7 @@ function render(opts = {}) {
       }
     }
   }
+  applyScrollAnchor();
 }
 
 function loadingScreen() {
@@ -791,37 +820,36 @@ function loadingScreen() {
   </div>`;
 }
 
-/* ---------------- 나이대 컬러 도우미 ---------------- */
+/* ---------------- 성별 컬러 도우미 ---------------- */
 
-/** 닉네임 색 배지 (20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드) */
+/** 닉네임 색 배지 (남자 하늘 · 여자 핑크 · 성별 모르면 중립색) */
 function nameBadge(pid, extra = '') {
   if (pid === 'host') return `<span class="badge host sm">🎤 사회자</span>`;
-  if (!byId(pid)) return `<span class="badge age age-50 sm"><i class="age-dot"></i>알 수 없음</span>`;
-  return `<span class="badge age ${ageClassOf(pid)} ${extra}"><i class="age-dot"></i>${esc(nameOf(pid))}</span>`;
+  if (!byId(pid)) return `<span class="badge age sex-none sm"><i class="age-dot"></i>알 수 없음</span>`;
+  return `<span class="badge age ${sexClassOf(pid)} ${extra}"><i class="age-dot"></i>${esc(nameOf(pid))}</span>`;
 }
 
 /** 말풍선 위 이름 + 번호 */
 function msgWho(pid) {
   if (pid === 'host') return `<span class="badge host sm">🎤 사회자</span>`;
-  if (!byId(pid)) return `<span class="badge age age-50 sm"><i class="age-dot"></i>알 수 없음</span>`;
+  if (!byId(pid)) return `<span class="badge age sex-none sm"><i class="age-dot"></i>알 수 없음</span>`;
   return `<span class="msg-who">${nameBadge(pid, 'sm')}</span>`;
 }
 
-/** 밝은 바탕 위 평문 이름용 나이대 색 */
+/** 밝은 바탕 위 평문 이름용 성별 색 */
 function nameAge(pid, text) {
-  const cls = ageClassOf(pid);
+  const cls = sexClassOf(pid);
   return `<span class="name-age ${cls}">${esc(text)}</span>`;
 }
 
-/** 라운지·채팅 상단 나이대 컬러 범례 */
-function ageLegend(cls = '', withPrivate = false) {
-  return `<div class="age-legend ${cls}" role="note" aria-label="나이대 색상 안내">
-    <span class="al-title">나이대</span>
-    ${AGE_BANDS.map(
-      (b) => `<span class="badge age ${b.cls} sm"><i class="age-dot"></i>${esc(b.label)}</span>`
-    ).join('')}
-    ${withPrivate ? '<span class="badge age age-none sm"><i class="age-dot"></i>비공개</span>' : ''}
-    <span class="al-note">닉네임 색으로 나이대를 알아봐요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드</span>
+/** 라운지·채팅 상단 성별 컬러 범례 (남자 하늘 · 여자 핑크 · 구경꾼은 중립색) */
+function genderLegend(cls = '', withNeutral = false) {
+  return `<div class="age-legend ${cls}" role="note" aria-label="성별 색상 안내">
+    <span class="al-title">성별</span>
+    <span class="badge age sex-m sm"><i class="age-dot"></i>남자</span>
+    <span class="badge age sex-w sm"><i class="age-dot"></i>여자</span>
+    ${withNeutral ? '<span class="badge age sex-none sm"><i class="age-dot"></i>구경꾼</span>' : ''}
+    <span class="al-note">닉네임 색으로 성별을 알아봐요 · 남자 하늘 · 여자 핑크</span>
   </div>`;
 }
 
@@ -846,8 +874,8 @@ function startScreen(modeBadge) {
     <div class="hero-photo"><img src="assets/hero.jpg" alt="사랑의 스튜디오 무대"></div>
     <p class="entry-kicker">1990년대 감성 소개팅 쇼 · 3기 <b>급벙개</b></p>
     <h1 class="logo">사랑의<br><em>스튜디오</em></h1>
-    <p class="entry-sub">나이 제한 없이 링크 하나로 바로 입장!<br>닉네임 옆 <b>색</b>으로 나이대를 알아봐요</p>
-    ${ageLegend()}
+    <p class="entry-sub">나이 제한 없이 링크 하나로 바로 입장!<br>닉네임 옆 <b>색</b>으로 성별을 알아봐요</p>
+    ${genderLegend()}
     <div class="entry-card ticket">
       <button class="btn primary block" data-act="entry-go-form">💌 참가자로 입장</button>
       <button class="btn ghost block" data-act="entry-go-recover">🎟 초대 코드 · 번호 + PIN으로 입장</button>
@@ -887,11 +915,11 @@ function joinFormScreen(modeBadge) {
       </div>
 
       <div class="jf-row">
-        <span class="jf-label">나이대 <small>닉네임 색이 나이대를 알려줘요</small></span>
+        <span class="jf-label">나이대 <small>프로필에 표시돼요 (색은 성별로 칠해져요)</small></span>
         <div class="age-picks">
           ${AGE_BANDS.map(
             (b) =>
-              `<button type="button" class="age-pick ${b.cls} ${f.ageBand === b.key ? 'on' : ''}" data-act="join-age" data-band="${b.key}" aria-pressed="${f.ageBand === b.key}">${esc(b.label)}</button>`
+              `<button type="button" class="age-pick ${f.ageBand === b.key ? 'on' : ''}" data-act="join-age" data-band="${b.key}" aria-pressed="${f.ageBand === b.key}">${esc(b.label)}</button>`
           ).join('')}
         </div>
         <div class="jf-year">
@@ -900,8 +928,8 @@ function joinFormScreen(modeBadge) {
         </div>
         <div class="jf-preview">
           <span class="muted">미리보기</span>
-          <span class="badge age ${hasBand ? band.cls : 'age-50 preview-off'} sm"><i class="age-dot"></i>${esc(f.nick.trim() || '닉네임')}</span>
-          <span class="muted">${hasBand ? `· ${esc(band.label)}` : '· 나이대를 골라 주세요'}</span>
+          <span class="badge age ${sexClassFor(f.side)} sm"><i class="age-dot"></i>${esc(f.nick.trim() || '닉네임')}</span>
+          <span class="muted">· ${f.side === 'w' ? '여자' : '남자'}${hasBand ? ` · ${esc(band.label)}` : ' · 나이대를 골라 주세요'}</span>
         </div>
       </div>
 
@@ -970,9 +998,8 @@ function recoverScreen(modeBadge) {
 function watchJoinScreen(modeBadge) {
   const w = S.entry.watch;
   const key = ['20', '30', '40', '50'].includes(w.ageBand) ? w.ageBand : 'none';
-  const badgeCls = key === 'none' ? 'age-none' : `age-${key}`;
-  const pick = (bandKey, label, cls) =>
-    `<button type="button" class="age-pick ${cls} ${key === bandKey ? 'on' : ''}" data-act="watch-age" data-band="${bandKey}" aria-pressed="${key === bandKey}">${esc(label)}</button>`;
+  const pick = (bandKey, label) =>
+    `<button type="button" class="age-pick ${key === bandKey ? 'on' : ''}" data-act="watch-age" data-band="${bandKey}" aria-pressed="${key === bandKey}">${esc(label)}</button>`;
   return `<div class="entry">
     <div class="entry-bar">
       <button class="icon-btn" data-act="entry-back" aria-label="뒤로">←</button>
@@ -986,14 +1013,15 @@ function watchJoinScreen(modeBadge) {
         <input id="wNick" class="text-input" type="text" maxlength="10" placeholder="예: 옆집구경꾼" autocomplete="off" value="${esc(w.nick)}">
       </div>
       <div class="jf-row">
-        <span class="jf-label">나이대 <small>선택 · 닉네임 색으로 보여요 (안 골라도 돼요)</small></span>
+        <span class="jf-label">나이대 <small>선택 · 안 골라도 돼요</small></span>
         <div class="age-picks watch-age-picks">
-          ${AGE_BANDS.map((b) => pick(b.key, b.label, b.cls)).join('')}
-          ${pick('none', '비공개', 'age-none')}
+          ${AGE_BANDS.map((b) => pick(b.key, b.label)).join('')}
+          ${pick('none', '비공개')}
         </div>
         <div class="jf-preview">
           <span class="muted">미리보기</span>
-          <span class="badge age ${badgeCls} sm"><i class="age-dot"></i>${esc(w.nick.trim() || '구경꾼')}</span>
+          <span class="badge age sex-none sm"><i class="age-dot"></i>${esc(w.nick.trim() || '구경꾼')}</span>
+          <span class="muted">· 구경꾼은 중립색이에요</span>
         </div>
       </div>
       ${S.entry.error ? `<p class="pin-error">${esc(S.entry.error)}</p>` : ''}
@@ -1117,11 +1145,28 @@ function tabbar() {
 
 /* ---------------- 정렬 도우미 ---------------- */
 
-function sortedLounge() {
+/** 라운지 전체 대화 (시간순) — 화면에는 최근 일부만 보여 주고 '더 보기'로 펼칩니다 */
+function loungeAll() {
   return Object.entries(S.data.lounge || {})
     .map(([id, m]) => ({ ...m, id }))
-    .sort((a, b) => (a.at || 0) - (b.at || 0))
-    .slice(-200);
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+
+/** 전체 목록에서 최근 limit건과 접혀 있는(더 남은) 건수 */
+function pagedMessages(all, limit) {
+  const shown = Math.max(PAGE_SIZE, Number(limit) || PAGE_SIZE);
+  const cut = Math.max(0, all.length - shown);
+  return { msgs: all.slice(cut), remain: cut, total: all.length };
+}
+
+function sortedLounge() {
+  return pagedMessages(loungeAll(), S.loungeLimit).msgs;
+}
+
+/** '이전 대화 더 보기' 버튼 — 남은 대화가 있을 때만 맨 위에 보여요 */
+function loadMoreButton(remain, kind) {
+  if (remain <= 0) return '';
+  return `<div class="load-more-row"><button type="button" class="load-more-btn" data-act="load-more" data-kind="${kind}">↑ 이전 대화 더 보기 <b>${remain}건 남음</b></button></div>`;
 }
 
 function sortedAnnouncements() {
@@ -1178,25 +1223,30 @@ function myRoom() {
    · 데스크톱(넓은 화면) : 왼쪽 본채팅방(읽기) | 오른쪽 🍿 구경꾼 창(채팅) 2단
    · 모바일(좁은 화면) : 위쪽 탭(본채팅방 | 🍿 구경꾼 창)으로 전환 */
 
-function sortedAudienceChat() {
+/** 구경꾼 대화 전체 (시간순) */
+function audienceChatAll() {
   return Object.entries(S.data.audienceChat || {})
     .map(([id, m]) => ({ ...m, id }))
     .filter((m) => m && typeof m === 'object' && m.text)
-    .sort((a, b) => (a.at || 0) - (b.at || 0))
-    .slice(-200);
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
 }
 
-function audienceBandClass(ageBand) {
-  return ['20', '30', '40', '50'].includes(String(ageBand)) ? `age-${ageBand}` : 'age-none';
+function sortedAudienceChat() {
+  return pagedMessages(audienceChatAll(), S.audLimit).msgs;
+}
+
+/** 구경꾼 색 — 성별(side)이 있으면 같은 규칙(남 하늘·여 핑크), 없으면 중립색 */
+function audienceSexClass(side) {
+  return sexClassFor(side === 'm' || side === 'w' ? side : '');
 }
 
 function audienceBadge(m, extra = 'sm') {
   if (m.from === 'host') return `<span class="badge host ${extra}">🎤 사회자</span>`;
-  return `<span class="badge age ${audienceBandClass(m.ageBand)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '구경꾼')}</span>`;
+  return `<span class="badge age ${audienceSexClass(m.side)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '구경꾼')}</span>`;
 }
 
 function audienceSelfBadge() {
-  return `<span class="badge age ${audienceBandClass(S.me.ageBand)} sm"><i class="age-dot"></i>${esc(S.me.nick)}</span>`;
+  return `<span class="badge age ${audienceSexClass(S.me.side)} sm"><i class="age-dot"></i>${esc(S.me.nick)}</span>`;
 }
 
 function audienceBubble(m) {
@@ -1225,9 +1275,11 @@ function stickWatchPanes() {
 }
 
 function audienceScreen() {
-  const msgs = sortedLounge();
+  const lounge = pagedMessages(loungeAll(), S.loungeLimit);
+  const msgs = lounge.msgs;
   const anns = sortedAnnouncements();
-  const audMsgs = sortedAudienceChat();
+  const aud = pagedMessages(audienceChatAll(), S.audLimit);
+  const audMsgs = aud.msgs;
   return `
     <header class="topbar">
       <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
@@ -1244,9 +1296,10 @@ function audienceScreen() {
           <div class="pane-head">
             <div class="section-head"><h2>전체 급벙개 라운지</h2><span class="muted" data-live="watch-online">${onlineCount()}/${ROSTER.length} 접속</span></div>
             <p class="pane-note">👀 구경꾼은 읽기만 해요 · 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
-            ${ageLegend()}
+            ${genderLegend()}
           </div>
           <div class="pane-msgs" data-pane-msgs="lounge" data-live="aud-lounge-msgs">
+            ${loadMoreButton(lounge.remain, 'lounge')}
             ${anns.length ? annStack(anns) : ''}
             ${msgs.length ? msgs.map((m) => msgBubble(m)).join('') : emptyState('아직 인사가 없어요', '참가자들이 인사를 남기면 여기에 바로 보여요')}
           </div>
@@ -1255,9 +1308,10 @@ function audienceScreen() {
           <div class="pane-head">
             <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted" data-live="watch-aud-count">${audMsgs.length}개</span></div>
             <p class="pane-note">구경꾼끼리 편하게 수다 떠는 곳 · 여기서 한 말은 본채팅방에 보이지 않아요</p>
-            ${ageLegend('', true)}
+            ${genderLegend('', true)}
           </div>
           <div class="pane-msgs" data-pane-msgs="audience" data-live="aud-pane-msgs">
+            ${loadMoreButton(aud.remain, 'audience')}
             ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}
           </div>
           ${audienceComposer('구경꾼 창에 한마디 남겨 보세요')}
@@ -1276,12 +1330,13 @@ function sortedAudienceApps() {
 
 function audienceAppRow(a) {
   const isNone = !['20', '30', '40', '50'].includes(String(a.ageBand));
-  const cls = isNone ? 'age-none' : ageClassForBand(String(a.ageBand));
   const label = isNone ? '비공개' : ageLabelForBand(String(a.ageBand));
   // 새 신청서는 스레드 아이디(handle) + 성별(side), 예전 신청서는 name 뿐일 수 있어요
   const handle = String(a.handle || a.name || '').replace(/^@+/, '');
   const shown = a.handle ? `@${handle}` : handle;
   const side = a.side === 'm' || a.side === 'w' ? a.side : '';
+  // 색은 성별 기준(남 하늘·여 핑크), 성별이 없는 옛 신청서는 중립색
+  const cls = side ? sexClassFor(side) : 'sex-none';
   return `<div class="watch-app-row">
     <div class="watch-app-top">
       <span class="badge age ${cls} sm"><i class="age-dot"></i>${esc(shown)}</span>
@@ -1294,7 +1349,8 @@ function audienceAppRow(a) {
 }
 
 function hostWatchView() {
-  const msgs = sortedAudienceChat();
+  const watch = pagedMessages(audienceChatAll(), S.audLimit);
+  const msgs = watch.msgs;
   const apps = sortedAudienceApps();
   return `<section class="pad">
     <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted" data-live="watch-app-count">${apps.length}명 접수</span></div>
@@ -1316,7 +1372,7 @@ function hostWatchView() {
   <section class="pad watch-chat-head">
     <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 구경꾼 전용</span></div>
     <p class="section-note">구경꾼들은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요.</p>
-    ${ageLegend('', true)}
+    ${genderLegend('', true)}
     <div class="quick-row">
       ${['🍿 구경꾼 여러분 환영합니다! 편하게 구경해 주세요', '곧 결과 발표! 구경꾼 여러분도 두근두근 ✨']
         .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
@@ -1324,6 +1380,7 @@ function hostWatchView() {
     </div>
   </section>
   <section class="msgs" data-live="host-watch-msgs">
+    ${loadMoreButton(watch.remain, 'audience')}
     ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 대화가 없어요', '구경꾼 링크를 공유하면 여기에 바로 보여요')}
   </section>
   ${audienceComposer('사회자로 구경꾼 창에 말 걸기')}`;
@@ -1340,7 +1397,8 @@ function participantView() {
 
 function loungeView() {
   const isHost = S.me.role === 'host';
-  const msgs = sortedLounge();
+  const lounge = pagedMessages(loungeAll(), S.loungeLimit);
+  const msgs = lounge.msgs;
   const anns = sortedAnnouncements();
   return `
   <section class="pad">
@@ -1353,10 +1411,11 @@ function loungeView() {
         ? '🎤 사회자로 보고 있어요 · 참가자들의 대화가 실시간으로 보입니다. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요.'
         : '🔒 닉네임으로만 대화해요. 실명·연락처는 남기지 마세요. 사회자만 참가자 정보를 확인합니다.'
     }</p>
-    ${ageLegend()}
+    ${genderLegend()}
     <div data-live="lounge-anns">${anns.length ? annStack(anns) : ''}</div>
   </section>
   <section class="msgs" data-live="lounge-msgs">
+    ${loadMoreButton(lounge.remain, 'lounge')}
     ${
       msgs.length
         ? msgs.map((m) => msgBubble(m)).join('')
@@ -1411,7 +1470,7 @@ function msgBubble(m) {
 function replyQuote(rq) {
   const who = rq.pid ? nameOf(rq.pid) : rq.sender || '알 수 없음';
   const target = rq.id ? ` data-target="${esc(rq.id)}"` : '';
-  const cls = rq.pid ? ageClassOf(rq.pid) : 'age-50';
+  const cls = rq.pid ? sexClassOf(rq.pid) : 'sex-none';
   return `<button class="msg-quote" type="button" data-act="jump-msg"${target} aria-label="${esc(who)}의 원래 메시지 보기">
     <span class="rq-who name-age ${cls}">↳ ${esc(who)}</span>
     <span class="rq-text">${esc(rq.text || '메시지')}</span>
@@ -1468,7 +1527,7 @@ function composer(kind, placeholder, inputId, opts = {}) {
 /** 라운지 입력창 위 답장 대상 취소 바 — "↩ 남자 3호에게 답장: 원문…" */
 function replyBar(reply) {
   const who = reply.pid ? nameOf(reply.pid) : reply.sender || '알 수 없음';
-  const cls = reply.pid ? ageClassOf(reply.pid) : 'age-50';
+  const cls = reply.pid ? sexClassOf(reply.pid) : 'sex-none';
   return `<div class="composer-reply" data-slot="extra">
     <span class="cr-icon" aria-hidden="true">↩</span>
     <div class="cr-meta">
@@ -1509,7 +1568,7 @@ function voteView() {
           ${ROUNDS.map((x) => `<span class="rd ${x.step <= r.step ? 'on' : ''}"></span>`).join('')}
         </div>
       </div>
-      ${ageLegend()}
+      ${genderLegend()}
       ${tipCard('💡', '선택은 사회자만 볼 수 있어요', '결과는 사회자가 발표할 때 모두에게 공개됩니다.')}
     </section>`;
   }
@@ -1523,7 +1582,7 @@ function voteView() {
       <span class="muted">${esc(r.short)}</span>
     </div>
     <p class="section-note">${esc(r.hint)}</p>
-    ${ageLegend()}
+    ${genderLegend()}
 
     <div class="my-picks card">
       <span class="mini-label">내 선택</span>
@@ -1551,7 +1610,7 @@ function pickChip(label, id) {
   return `<span class="pick-chip ${id ? 'on' : ''}">
     <em>${label}</em>${
       id
-        ? `<b class="name-age ${ageClassOf(id)}">${esc(nameOf(id))}</b><small>${esc(ageLabelOf(id))}</small>`
+        ? `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b><small>${esc(ageLabelOf(id))}</small>`
         : '<b>—</b>'
     }
   </span>`;
@@ -1565,7 +1624,7 @@ function pickSection(kind, title, sub, list, selected) {
         .map(
           (p) =>
             `<button class="pick ${p.side} ${selected === p.id ? 'on' : ''}" data-act="pick" data-kind="${kind}" data-id="${p.id}" aria-label="${esc(nameOf(p.id))} ${esc(ageLabelOf(p.id))}">
-              <b>${p.num}</b><span class="name-age ${ageClassOf(p.id)}">${esc(ageLabelOf(p.id))}</span>
+              <b>${p.num}</b><span class="name-age ${sexClassOf(p.id)}">${esc(ageLabelOf(p.id))}</span>
             </button>`
         )
         .join('')}
@@ -1648,7 +1707,7 @@ function resultView() {
 
 function pickSummary(v, plain) {
   const parts = [];
-  const nm = (id) => (plain ? nameOf(id) : `<b class="name-age ${ageClassOf(id)}">${esc(nameOf(id))}</b>`);
+  const nm = (id) => (plain ? nameOf(id) : `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b>`);
   if (v.final) parts.push(plain ? `최종 ${nameOf(v.final)}` : `최종 ${nm(v.final)}`);
   if (v.first) parts.push(plain ? `1지망 ${nameOf(v.first)}` : `1지망 ${nm(v.first)}`);
   if (v.second) parts.push(plain ? `2지망 ${nameOf(v.second)}` : `2지망 ${nm(v.second)}`);
@@ -1683,7 +1742,7 @@ function dmView() {
   const last = thread[thread.length - 1];
   return `<section class="pad">
     <div class="section-head"><h2>1:1 비밀방</h2><span class="muted">나만 볼 수 있어요</span></div>
-    ${ageLegend()}
+    ${genderLegend()}
     <div class="room-list">
       <button class="room-row" data-act="open-host-chat">
         <span class="avatar host">🎤</span>
@@ -1718,7 +1777,7 @@ function myView() {
       <h3>${esc(ageLabelOf(pid))}</h3>
       <p>${esc(p && p.intro ? p.intro : '한 줄 소개가 비어 있어요')}</p>
     </div>
-    ${ageLegend()}
+    ${genderLegend()}
     <div class="card">
       <span class="mini-label">내 번호 · 재입장 PIN</span>
       <code class="link-box">${esc(myInfoText(pid))}</code>
@@ -1794,7 +1853,7 @@ function controlView() {
         <span class="badge m sm">남 ${MEN.length}</span>
         <span class="badge w sm">여 ${WOMEN.length}</span>
         ${AGE_BANDS.map(
-          (b) => `<span class="badge age ${b.cls} sm"><i class="age-dot"></i>${esc(b.label)} ${counts[b.key]}</span>`
+          (b) => `<span class="badge age sex-none sm"><i class="age-dot"></i>${esc(b.label)} ${counts[b.key]}</span>`
         ).join('')}
       </div>
     </div>
@@ -1852,7 +1911,7 @@ function controlView() {
       S.mode === 'demo'
         ? `<div class="card demo-card">
             <span class="mini-label">체험 모드</span>
-            <p>지금은 이 기기에서만 저장돼요. <b>?demo=1</b> 주소로 열면 샘플 참가자 4명(20·30·40·50대)으로 나이대 색을 바로 확인할 수 있어요.</p>
+            <p>지금은 이 기기에서만 저장돼요. <b>?demo=1</b> 주소로 열면 샘플 참가자 4명(남 2·여 2)으로 성별 색을 바로 확인할 수 있어요.</p>
             <button class="btn small ghost" data-act="demo-reset">체험 데이터 초기화</button>
           </div>`
         : ''
@@ -1883,7 +1942,7 @@ function rosterView() {
 
     <div class="age-summary">
       ${AGE_BANDS.map(
-        (b) => `<span class="badge age ${b.cls} sm"><i class="age-dot"></i>${esc(b.label)} ${counts[b.key]}명</span>`
+        (b) => `<span class="badge age sex-none sm"><i class="age-dot"></i>${esc(b.label)} ${counts[b.key]}명</span>`
       ).join('')}
     </div>
     ${MEN.length ? `<div class="app-group-head"><span>🩵 남자</span><b>${MEN.length}명</b></div>${MEN.map((p) => rosterCard(p)).join('')}` : ''}
@@ -1903,7 +1962,7 @@ function rosterCard(p) {
   const rows = cardRows(p.id);
   return `<div class="app-card">
     <div class="app-head">
-      <span class="badge age ${ageClassOf(p.id)} num">${p.num}</span>
+      <span class="badge age ${sexClassOf(p.id)} num">${p.num}</span>
       <div class="app-main">
         <b>${nameBadge(p.id, 'sm')} <small>${esc(ageLabelOf(p.id))}</small> <span class="dot ${online ? 'on' : ''}"></span>${voted ? ' <span class="vote-mark on">투표</span>' : ''}</b>
         <span class="handle">${p.handle ? '@' + esc(p.handle) + ' · ' : ''}${esc(p.intro) || '<span class="missing">한 줄 소개 미입력</span>'}</span>
@@ -1968,7 +2027,8 @@ function pendingListText() {
 function applyCard(a) {
   const side = a.side === 'w' ? 'w' : 'm';
   const bandKey = a.ageBand || ageBandOfYear(a.year);
-  const bandCls = ageClassForBand(bandKey);
+  // 신청서 카드의 색도 성별 기준(남 하늘·여 핑크)
+  const bandCls = sexClassFor(side);
   const bandLabel = ageLabelForBand(bandKey);
   const who = a.nick || a.handle || '이름 없음';
   const assigned = a.assigned && a.assigned.pid ? byId(a.assigned.pid) : null;
@@ -2249,7 +2309,7 @@ function chatScreen() {
             : '💘 매칭된 두 사람만 볼 수 있는 비밀방이에요.'
         }
       </div>
-      ${ageLegend('inchat')}
+      ${genderLegend('inchat')}
       ${msgs.length ? msgs.map((m) => chatBubble(m, myId)).join('') : emptyState('아직 대화가 없어요', '먼저 인사를 건네 보세요')}
     </main>
     ${composer('chat', '메시지를 입력하세요', 'chatInput')}
@@ -2476,6 +2536,23 @@ function handleAction(act, el, e) {
     case 'pin-key':
       pressPin(el.dataset.key);
       break;
+
+    /* 이전 대화 더 보기 — 200건씩 더 펼치고 보던 위치 유지 */
+    case 'load-more': {
+      const kind = el.dataset.kind === 'audience' ? 'audience' : 'lounge';
+      const box =
+        S.me && S.me.role === 'audience'
+          ? document.querySelector(`[data-pane-msgs="${kind === 'audience' ? 'audience' : 'lounge'}"]`)
+          : document.getElementById('scroll');
+      const top = box ? box.scrollTop : 0;
+      const height = box ? box.scrollHeight : 0;
+      if (kind === 'audience') S.audLimit += PAGE_SIZE;
+      else S.loungeLimit += PAGE_SIZE;
+      S.scrollTo = null;
+      S.anchor = { kind, top, height };
+      render();
+      break;
+    }
 
     /* 화면 이동 */
     case 'tab':
@@ -2905,6 +2982,7 @@ async function handleSubmit(kind, form) {
       from: isHost ? 'host' : S.me.aid,
       nick: isHost ? '사회자' : S.me.nick,
       ageBand: isHost ? '' : S.me.ageBand || 'none',
+      side: isHost ? '' : S.me.side || '',
       text: wtext,
       at: Date.now(),
     });

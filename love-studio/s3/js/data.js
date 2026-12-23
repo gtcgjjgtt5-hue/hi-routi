@@ -23,9 +23,9 @@ export const MAX_MSG = 300;
 export const LOUNGE_MAX = 2000; // 라운지 입력 — 긴 목록도 붙여넣을 수 있게
 export const ANN_MAX = 3000; // 전체 공지(방송)
 
-/* ---------------- 나이대 컬러 ----------------
-   20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드
-   (기타/모름 은 50대+ 골드로 묶입니다) */
+/* ---------------- 나이대 ----------------
+   20대·30대·40대·50대+ 선택과 표시용 라벨 (신청서·프로필)
+   ※ 채팅 닉네임·배지 색은 나이대가 아니라 성별(아래 SEX_COLORS)로 칠합니다. */
 
 export const AGE_BANDS = [
   { key: '20', label: '20대', short: '20', cls: 'age-20', color: '#ff6fa9', ink: '#d81e74' },
@@ -75,7 +75,7 @@ export const ROUNDS = [
     short: '1부',
     label: '1부 · 자기소개 & 단체톡',
     desc: '익명 라운지에서 자기소개를 나눠 주세요',
-    hint: '닉네임 옆 색으로 나이대를 알아봐요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드',
+    hint: '닉네임 옆 색으로 성별을 알아봐요 · 남자 하늘 · 여자 핑크',
   },
   {
     id: 'r2',
@@ -219,6 +219,44 @@ export function ageInkOf(id) {
   return ageInfoFor(id).ink;
 }
 
+/* ---------------- 성별 컬러 ----------------
+   남자 = 하늘색 · 여자 = 핑크색 (나이대와 무관)
+   성별을 모르는 구경꾼·옛 신청서는 무난한 중립색(sex-none) */
+
+export const SEX_COLORS = {
+  m: { cls: 'sex-m', color: '#5cc8ff', ink: '#0676ad', label: '남자' },
+  w: { cls: 'sex-w', color: '#ff6fa9', ink: '#cf1c6f', label: '여자' },
+  none: { cls: 'sex-none', color: '#b9ab9c', ink: '#6b5a50', label: '구경꾼' },
+};
+
+export function sexInfoOf(side) {
+  return side === 'm' || side === 'w' ? SEX_COLORS[side] : SEX_COLORS.none;
+}
+
+/** 성별 키('m' | 'w' | 기타)로 색 클래스 얻기 */
+export function sexClassFor(side) {
+  return sexInfoOf(side).cls;
+}
+
+/** 참가자 id 로 성별 색 클래스 ('sex-m' | 'sex-w' | 'sex-none') */
+export function sexClassOf(id) {
+  if (id === 'host') return SEX_COLORS.none.cls;
+  const p = byId(id);
+  return sexClassFor(p ? p.side : '');
+}
+
+export function sexColorOf(id) {
+  if (id === 'host') return SEX_COLORS.none.color;
+  const p = byId(id);
+  return sexInfoOf(p ? p.side : '').color;
+}
+
+export function sexInkOf(id) {
+  if (id === 'host') return SEX_COLORS.none.ink;
+  const p = byId(id);
+  return sexInfoOf(p ? p.side : '').ink;
+}
+
 /** 사회자 화면·토스트용 전체 이름: 남자 1호 (20대) */
 export function labelOf(id) {
   if (id === 'host') return '사회자';
@@ -251,7 +289,7 @@ export function liveUrl() {
 
 /** 스레드·카톡에 붙여넣는 안내 문구 */
 export function liveInviteText() {
-  return `💘 사랑의 스튜디오 3기 · 급벙개\n나이 제한 없이 링크로 바로 입장!\n${liveUrl()}\n\n닉네임 옆 색으로 나이대를 알아봐요\n20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드`;
+  return `💘 사랑의 스튜디오 3기 · 급벙개\n나이 제한 없이 링크로 바로 입장!\n${liveUrl()}\n\n닉네임 옆 색으로 성별을 알아봐요\n남자 하늘 · 여자 핑크`;
 }
 
 /** 3기 신청서 링크 — /love-studio/s3/apply/ */

@@ -10,9 +10,9 @@ import {
   byId,
   nameOf,
   ageKeyOf,
-  ageColorOf,
-  ageInkOf,
-} from './data.js?v=5';
+  sexColorOf,
+  sexInkOf,
+} from './data.js?v=6';
 
 /** 투표 원본을 안전한 형태로 */
 export function normalizeVote(raw) {
@@ -108,8 +108,8 @@ const BOTTOM_PAD = 22;
 const SIDE_COLOR = { m: '#4E8FD8', w: '#E0648F' };
 
 function ringOf(id) {
-  // 나이대 색을 옅게 깔아 동그라미 테두리로도 나이대가 은은하게 보이게
-  const hex = ageColorOf(id).replace('#', '');
+  // 성별 색(남 하늘 · 여 핑크)을 옅게 깔아 동그라미 테두리로도 성별이 은은하게 보이게
+  const hex = sexColorOf(id).replace('#', '');
   const r = parseInt(hex.slice(0, 2), 16);
   const g = parseInt(hex.slice(2, 4), 16);
   const b = parseInt(hex.slice(4, 6), 16);
@@ -183,7 +183,7 @@ export function arrowChartSVG(opts = {}) {
       `<circle cx="${x}" cy="${y}" r="16" fill="${ringOf(p.id)}"></circle>` +
       `<circle cx="${x}" cy="${y}" r="13.5" fill="${fill}"></circle>` +
       `<text x="${x}" y="${y + 4.5}" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${p.num}</text>` +
-      `<text x="${yearX}" y="${y + 3.5}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="${ageInkOf(p.id)}">${ageKeyOf(p.id)}</text>` +
+      `<text x="${yearX}" y="${y + 3.5}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="${sexInkOf(p.id)}">${ageKeyOf(p.id)}</text>` +
       `</g>`
     );
   };
