@@ -1,14 +1,15 @@
 /* ============================================================
-   사랑의 스튜디오 4기 — 참가 신청 페이지
+   사랑의 스튜디오 4기 — 참가 신청 페이지 (사회자 수락 승인제)
    ------------------------------------------------------------
    · 저장: Firebase RTDB studio_s4/applications/{id}
      (1기 studio/..., 2기 studio_s2/... 와 완전히 분리)
-   · 신청서를 보내면 바로 번호(남자 N호·여자 N호)와 PIN을 자동 발급해
-     studio_s4/participants/{mN|wN} 에 등록하고(사회자 배정 로직과 동일한
-     스키마), 신청서에도 배정 정보를 함께 기록합니다.
-     → 완료 화면의 [지금 바로 본채팅방 입장하기]로 ?live=1&code=번호-PIN
-     개인 초대 링크에 바로 들어가요. 같은 아이디로 다시 보내면 기존 번호·PIN
-     그대로 안내합니다.
+   · 신청서를 보내면 status:"pending" 상태로만 저장합니다.
+     번호(남자 N호·여자 N호)·PIN·participants 레코드는 여기서 만들지 않아요.
+     → 사회자가 신청서를 확인하고 [✅ 수락 (번호 발급)]을 눌렀을 때
+       그 성별의 다음 번호 + 4자리 PIN + 개인 입장 링크가 만들어집니다.
+   · 완료 화면에는 번호·PIN·입장 버튼 없이 '사회자 확인 대기' 안내만 보여요.
+   · 같은 스레드 아이디로 다시 보내면 대기 중 신청서를 업데이트하고,
+     이미 수락된 아이디면 '이미 수락됨', 제외된 아이디면 '제외됨'만 안내해요.
    · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
    · 나이 제한 없음 — 출생연도는 선택, 나이대(20대/30대/40대/50대+)는
      버튼으로 바로 고를 수 있어요. 어떤 나이도 차단하지 않아요.
@@ -16,7 +17,7 @@
      공개 저장소(data.js 등)에는 넣지 않습니다.
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=6';
+import { createStore } from '../js/store.js?v=7';
 import {
   AGE_BANDS,
   TEAMS,
@@ -26,9 +27,23 @@ import {
   teamInfoOf,
   normalizeTeam,
   teamBadgeHtml,
-} from '../js/data.js?v=7';
+} from '../js/data.js?v=8';
 
 const APPLY_PATH = 'applications'; // store.js ROOT(studio_s4) 아래 경로
+const PENDING_MSG = '신청서가 접수됐어요! 사회자가 확인 후 수락하면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요.';
+const HANDLE_MSG = '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 사회자가 확인한 뒤 수락해요';
+const TEAM_MSG = '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요';
+const AGE_MSG = '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드';
+
+/** 신청서 상태 — 대기(pending) · 수락(assigned) · 제외(rejected) */
+function appStatusOf(a) {
+  if (!a) return 'pending';
+  if (a.status === 'rejected') return 'rejected';
+  if (a.status === 'assigned') return 'assigned';
+  if (a.assigned && a.assigned.pid) return 'assigned';
+  if (a.pid && a.pin) return 'assigned';
+  return 'pending';
+}
 
 const esc = (v) =>
   String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -132,11 +147,16 @@ function renderForm() {
     <section class="apply-card">
       <div class="apply-card-head"><span class="num">1</span><h2>기본 정보</h2><span class="opt">필수 항목</span></div>
 
+      <div class="apply-gate-note" role="note">
+        <b>🛡️ 4기는 사회자 수락 승인제예요</b>
+        <p>신청서를 보내면 <b>사회자가 확인한 뒤 수락</b>한 분에게만 번호(남자 N호·여자 N호)·입장 코드·개인 링크를 보내드려요</p>
+      </div>
+
       <div class="field">
         <label for="f-handle">스레드 아이디 <span class="req">필수</span></label>
         <input class="apply-input" id="f-handle" name="handle" type="text" inputmode="text" autocomplete="off"
           autocapitalize="off" spellcheck="false" maxlength="31" placeholder="kimmalgug (앞에 @는 빼도 돼요)">
-        <div class="field-msg" id="msg-handle">본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 같은 아이디로 다시 보내도 번호는 그대로예요</div>
+        <div class="field-msg" id="msg-handle">${HANDLE_MSG}</div>
       </div>
 
       <div class="field">
@@ -158,13 +178,13 @@ function renderForm() {
       <div class="field">
         <div class="field-label">응원 구단 <span class="req">필수</span></div>
         ${teamChoices('')}
-        <div class="field-msg" id="msg-team">고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요</div>
+        <div class="field-msg" id="msg-team">${TEAM_MSG}</div>
       </div>
 
       <div class="field">
         <div class="field-label">나이대 <span class="req">필수</span></div>
         ${ageChoices('')}
-        <div class="field-msg" id="msg-age">닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드</div>
+        <div class="field-msg" id="msg-age">${AGE_MSG}</div>
       </div>
 
       <div class="field">
@@ -195,7 +215,7 @@ function renderForm() {
 
     <div class="apply-actions">
       <button class="apply-submit" id="applySubmit" type="submit">💘 4기 신청서 보내기</button>
-      <p class="apply-notice">보내는 즉시 번호(남자 N호·여자 N호)와 PIN이 자동으로 나와요 · 바로 본채팅방 입장!</p>
+      <p class="apply-notice">보내면 사회자가 확인해요 · 수락되면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요</p>
     </div>
   </form>`;
 
@@ -214,7 +234,7 @@ function bindForm() {
   handle.addEventListener('input', (e) => {
     e.target.value = e.target.value.replace(/^\s*@+/, '');
     e.target.classList.remove('invalid');
-    setMsg('handle', '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 같은 아이디로 다시 보내도 번호는 그대로예요');
+    setMsg('handle', HANDLE_MSG);
   });
   region.addEventListener('input', (e) => {
     e.target.classList.remove('invalid');
@@ -230,7 +250,7 @@ function bindForm() {
   });
   form.querySelectorAll('input[name="team"]').forEach((el) => {
     el.addEventListener('change', () => {
-      setMsg('team', '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요');
+      setMsg('team', TEAM_MSG);
       form.querySelectorAll('.team-choice').forEach((x) => x.classList.remove('invalid'));
     });
   });
@@ -349,16 +369,7 @@ async function onSubmit(e) {
   const form = $('#applyForm');
   form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
   ['handle', 'side', 'team', 'age', 'year', 'region'].forEach((k) =>
-    setMsg(
-      k,
-      k === 'handle'
-        ? '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 같은 아이디로 다시 보내도 번호는 그대로예요'
-        : k === 'team'
-        ? '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요'
-        : k === 'age'
-        ? '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드'
-        : ''
-    )
+    setMsg(k, k === 'handle' ? HANDLE_MSG : k === 'team' ? TEAM_MSG : k === 'age' ? AGE_MSG : '')
   );
 
   const raw = readForm();
@@ -386,29 +397,17 @@ async function onSubmit(e) {
       ([, a]) => a && normalizeHandle(a.handle).toLowerCase() === raw.handle.toLowerCase()
     );
 
-    // 같은 스레드 아이디로 이미 번호를 받은 신청서가 있으면
-    // 새 번호를 뽑지 않고 기존 번호·PIN 을 그대로 다시 안내합니다
+    // 같은 스레드 아이디의 신청서가 이미 있으면 상태를 확인합니다
     if (dup && dup[1]) {
-      const existing = await resolveExistingAssignment(dup[0], dup[1]);
-      if (existing) {
-        doneRecord = {
-          ...dup[1],
-          handle: dup[1].handle || raw.handle,
-          nick: dup[1].nick || raw.nick,
-          side: existing.side,
-          team: normalizeTeam(dup[1].team) || normalizeTeam(raw.team),
-          ageBand: dup[1].ageBand || ageBand,
-          year: dup[1].year || yearNum,
-          region: dup[1].region || raw.region,
-          intro: dup[1].intro || raw.intro,
-          id: dup[0],
-          updated: true,
-          already: true,
-          assignedId: existing.id,
-          assignedLabel: existing.label,
-          num: existing.num,
-          pin: existing.pin,
-        };
+      const st = appStatusOf(dup[1]);
+      if (st === 'assigned') {
+        doneRecord = { ...dup[1], id: dup[0], state: 'assigned' };
+        renderDone(doneRecord);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (st === 'rejected') {
+        doneRecord = { ...dup[1], id: dup[0], state: 'rejected' };
         renderDone(doneRecord);
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
@@ -416,6 +415,7 @@ async function onSubmit(e) {
     }
 
     const now = Date.now();
+    // 번호·PIN·참가자 레코드는 만들지 않고, 대기(pending) 신청서로만 저장합니다
     const record = {
       handle: raw.handle,
       nick: raw.nick,
@@ -425,7 +425,8 @@ async function onSubmit(e) {
       year: yearNum,
       region: raw.region,
       intro: raw.intro,
-      at: dup ? dup[1].at || now : now,
+      status: 'pending',
+      at: dup && dup[1] && dup[1].at ? dup[1].at : now,
       updatedAt: now,
     };
 
@@ -437,33 +438,7 @@ async function onSubmit(e) {
       id = await store.push(APPLY_PATH, record);
     }
 
-    // 신청서 저장 직후 바로 번호·PIN 자동 발급 (사회자 배정 로직과 동일)
-    let assigned;
-    try {
-      assigned = await assignNow(id, { ...record, ageBand, year: yearNum });
-    } catch (assignErr) {
-      console.error('[사랑의 스튜디오 4기] 자동 번호 배정 실패', assignErr);
-      showFormError('신청서는 접수됐어요 · 번호 배정이 잠깐 멈췄으니 버튼을 한 번 더 눌러 주세요');
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '💘 4기 신청서 보내기';
-      }
-      return;
-    }
-
-    doneRecord = {
-      ...record,
-      id,
-      updated: !!dup,
-      already: false,
-      side: assigned.side,
-      assignedId: assigned.id,
-      assignedLabel: assigned.label,
-      num: assigned.num,
-      pin: assigned.pin,
-      at: record.at,
-      updatedAt: Date.now(),
-    };
+    doneRecord = { ...record, id, updated: !!dup, state: 'pending' };
     renderDone(doneRecord);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
@@ -476,110 +451,6 @@ async function onSubmit(e) {
   } finally {
     submitting = false;
   }
-}
-
-/* ---------------- 번호·PIN 자동 발급 (s3/js/app.js 사회자 배정 로직과 동일) ---------------- */
-
-function maxNumOf(people, side) {
-  return Object.values(people && typeof people === 'object' ? people : {}).reduce((m, p) => {
-    if (!p || typeof p !== 'object') return m;
-    const s = p.side === 'w' ? 'w' : 'm';
-    if (s !== side) return m;
-    return Math.max(m, Number(p.num) || 0);
-  }, 0);
-}
-
-function makePin(usedPins) {
-  const used = usedPins instanceof Set ? usedPins : new Set();
-  for (let i = 0; i < 60; i += 1) {
-    let n = 0;
-    try {
-      const buf = new Uint32Array(1);
-      crypto.getRandomValues(buf);
-      n = buf[0] % 10000;
-    } catch (_) {
-      n = Math.floor(Math.random() * 10000);
-    }
-    const pin = String(n).padStart(4, '0');
-    if (pin !== '0000' && !used.has(pin)) return pin;
-  }
-  return String(1000 + Math.floor(Math.random() * 9000));
-}
-
-/** 이미 배정된 신청서인지 확인 → { id, pin, num, side, label } 또는 null */
-async function resolveExistingAssignment(appId, app) {
-  const pid = (app.assigned && app.assigned.pid) || app.assignedId || '';
-  if (!pid) return null;
-  const people = (await store.get('participants')) || {};
-  const p = people[pid];
-  const pin = p && p.pin ? String(p.pin) : String(app.pin || '');
-  if (!pin) return null;
-  const side = (p && p.side) || (app.assigned && app.assigned.side) || app.side || 'm';
-  const num =
-    (p && Number(p.num)) ||
-    (app.assigned && Number(app.assigned.num)) ||
-    Number(String(pid).replace(/\D/g, '')) ||
-    0;
-  return { id: pid, pin, num, side: side === 'w' ? 'w' : 'm', label: `${sideLabelOf(side)} ${num}호` };
-}
-
-/** counters/{side} 트랜잭션으로 다음 번호를 뽑고, 빈 번호가 나올 때까지 확인 */
-async function allocateNumber(side) {
-  let people = (await store.get('participants')) || {};
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const base = maxNumOf(people, side);
-    const nVal = await store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, base) + 1);
-    const num = Number(nVal) || 0;
-    if (!num) throw new Error('번호 트랜잭션 결과가 비어 있어요');
-    const id = `${side}${num}`;
-    people = (await store.get('participants')) || {};
-    if (!people[id]) return { num, id, people };
-  }
-  throw new Error('빈 번호를 찾지 못했어요');
-}
-
-async function assignNow(appId, app) {
-  const side = app.side === 'w' ? 'w' : 'm';
-  const { num, id, people } = await allocateNumber(side);
-
-  const usedPins = new Set(Object.values(people).map((p) => (p && p.pin ? String(p.pin) : '')).filter(Boolean));
-  const pin = makePin(usedPins);
-
-  const year = app.year ? Number(app.year) : null;
-  const ageBand = AGE_BANDS.some((b) => b.key === app.ageBand) ? app.ageBand : ageBandOfYear(year) || '50';
-  const nick = String(app.nick || '').trim().slice(0, 10);
-  const now = Date.now();
-
-  // 참가자 레코드 — 사회자 배정(assignApplication)과 같은 필드
-  const rec = {
-    side,
-    num,
-    nick,
-    team: normalizeTeam(app.team),
-    ageBand,
-    year,
-    intro: String(app.intro || '').trim().slice(0, 60),
-    region: String(app.region || '').trim().slice(0, 20),
-    handle: String(app.handle || '').replace(/^@/, '').trim(),
-    pin,
-    at: now,
-    assignedAt: now,
-    appId,
-  };
-  await store.set(`participants/${id}`, rec);
-
-  // 신청서에도 배정 정보 기록 (사회자 화면 신청서 탭은 assigned.pid 를 읽어요)
-  const label = `${sideLabelOf(side)} ${num}호`;
-  await store.update(`${APPLY_PATH}/${appId}`, {
-    assigned: { pid: id, num, side, at: now },
-    status: 'assigned',
-    assignedId: id,
-    assignedLabel: label,
-    pin,
-    assignedAt: now,
-  });
-
-  return { id, num, side, pin, label, rec };
 }
 
 function showFormError(msg) {
@@ -598,38 +469,55 @@ function hideFormError() {
 /* ---------------- 완료 ---------------- */
 
 function renderDone(rec) {
+  const state = rec.state || appStatusOf(rec);
   const when = new Date(rec.updatedAt || rec.at || Date.now());
   const stamp = `${when.getMonth() + 1}월 ${when.getDate()}일 ${String(when.getHours()).padStart(2, '0')}:${String(
     when.getMinutes()
   ).padStart(2, '0')}`;
-  const bandCls = ageClassForBand(rec.ageBand);
-  const bandLabel = ageLabelForBand(rec.ageBand);
   const side = rec.side === 'w' ? 'w' : 'm';
-  const numLabel = rec.assignedLabel || `${sideLabelOf(side)} ${rec.num}호`;
-  const code = rec.assignedId && rec.pin ? `${rec.assignedId}-${rec.pin}` : '';
-  const demo = store && store.mode === 'demo' ? '&demo=1' : '';
-  const enterHref = code ? `../?live=1&code=${encodeURIComponent(code)}${demo}` : '../?live=1';
+  const bandKey = rec.ageBand || ageBandOfYear(rec.year);
+  const bandCls = ageClassForBand(bandKey);
+  const bandLabel = ageLabelForBand(bandKey);
+
+  if (state === 'assigned') {
+    const num = Number(rec.num) || 0;
+    MAIN.innerHTML = `
+  <section class="apply-done">
+    <div class="done-mark">✅</div>
+    <h2>이미 수락된 신청서예요</h2>
+    <p class="done-msg">이 스레드 아이디의 신청서는 사회자가 이미 수락했어요<br>사회자가 보내드린 <b>개인 입장 링크</b> 또는 <b>번호·PIN</b>으로 입장해 주세요</p>
+    <div class="done-summary">
+      <div class="done-row"><span>스레드 아이디</span><b>@${esc(rec.handle)}</b></div>
+      <div class="done-row"><span>상태</span><b>✅ 수락됨${num ? ` · ${esc(sideLabelOf(side))} ${num}호` : ''}</b></div>
+      <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(side))} · ${esc(bandLabel)}</b></div>
+    </div>
+    <p class="done-foot">입장 링크나 PIN을 잊었다면 사회자에게 DM으로 다시 요청해 주세요</p>
+  </section>`;
+    return;
+  }
+
+  if (state === 'rejected') {
+    MAIN.innerHTML = `
+  <section class="apply-done">
+    <div class="done-mark">🕶</div>
+    <h2>이 신청서는 진행 대상이 아니에요</h2>
+    <p class="done-msg">이 스레드 아이디의 신청서는 사회자가 확인한 뒤 <b>진행 대상에서 제외</b>했어요<br>궁금한 점이 있으면 사회자에게 DM으로 문의해 주세요</p>
+    <p class="done-foot">이 아이디로는 다시 접수되지 않아요</p>
+  </section>`;
+    return;
+  }
 
   MAIN.innerHTML = `
   <section class="apply-done">
-    <div class="done-mark">💘</div>
-    <h2>${rec.already ? '이미 번호를 받았어요!' : '신청 완료! 번호 나왔어요'}</h2>
-    <p class="done-msg">${
-      rec.already
-        ? '이 아이디로 이미 번호를 받았어요<br>새 번호를 뽑지 않고 <b>기존 번호와 PIN 그대로</b> 알려 드려요'
-        : '신청서가 접수되고 <b>번호와 PIN이 바로 배정됐어요</b>'
-    }</p>
+    <div class="done-mark">💌</div>
+    <h2>신청서 접수 완료!</h2>
+    <p class="done-msg">${PENDING_MSG}</p>
 
-    <div class="done-ticket">
-      <span class="done-ticket-cap">${rec.already ? '내 번호 (기존)' : '내 번호'}</span>
-      <strong class="done-ticket-num">${esc(numLabel)}</strong>
-      ${teamBadgeHtml(rec.team) ? `<div class="done-ticket-team">${teamBadgeHtml(rec.team)}</div>` : ''}
-      <span class="done-ticket-pin">재입장 PIN <b>${esc(rec.pin || '----')}</b></span>
+    <div class="done-pending-box">
+      <span class="done-pending-cap">현재 상태</span>
+      <strong>⏳ 사회자 확인 대기 중</strong>
+      <span class="done-pending-sub">수락되면 번호와 입장 코드가 정해져요</span>
     </div>
-    <p class="done-save-note">📸 지금 화면을 꼭 캡처해 두세요 · 나중에 다시 들어올 때 번호와 PIN이 필요해요</p>
-
-    <a class="done-enter" id="enterRoom" href="${esc(enterHref)}">💘 지금 바로 본채팅방 입장하기</a>
-    <p class="done-enter-note">누르면 번호와 PIN으로 바로 4기 본채팅방에 들어가요</p>
 
     <div class="done-badge-row">
       <span class="badge age ${bandCls}"><i class="age-dot"></i>${esc(bandLabel)}</span>
@@ -639,7 +527,6 @@ function renderDone(rec) {
 
     <div class="done-summary">
       <div class="done-row"><span>스레드 아이디</span><b>@${esc(rec.handle)}</b></div>
-      <div class="done-row"><span>번호 · PIN</span><b>${esc(numLabel)} · ${esc(rec.pin || '')}</b></div>
       <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(side))} · ${esc(bandLabel)}${rec.year ? ` (${esc(String(rec.year).slice(2))}년생)` : ''}</b></div>
       ${teamInfoOf(rec.team) ? `<div class="done-row"><span>응원 구단</span><b>${esc(teamInfoOf(rec.team).name)}</b></div>` : ''}
       ${rec.nick ? `<div class="done-row"><span>닉네임</span><b>${esc(rec.nick)}</b></div>` : ''}
@@ -648,6 +535,6 @@ function renderDone(rec) {
       <div class="done-row"><span>접수 시각</span><b>${esc(stamp)}</b></div>
     </div>
 
-    <p class="done-foot">번호를 잊어버리면 같은 스레드 아이디로 신청서를 다시 보내면 그대로 다시 보여줘요<br>같은 기기·브라우저에서는 본채팅방에 다시 들어와도 자동으로 기억해요</p>
+    <p class="done-foot">사회자가 확인한 뒤 수락하면 번호 · PIN · 개인 입장 링크를 보내드려요<br>아직 번호와 PIN은 나오지 않았어요 · 수락되면 스레드 DM으로 알려 드릴게요</p>
   </section>`;
 }

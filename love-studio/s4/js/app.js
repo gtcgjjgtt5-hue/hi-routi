@@ -1,9 +1,12 @@
 /* ============================================================
-   사랑의 스튜디오 4기 — 앱
+   사랑의 스튜디오 4기 — 앱 (사회자 수락 승인제)
    ------------------------------------------------------------
-   · 사전 신청·번호 배정 없음 → ?live=1 링크로 들어와 간단한
-     입장 폼(성별·닉네임·나이대·한 줄 소개·PIN)을 내면 입장
-   · 번호는 성별별 다음 번호(남자 1호, 여자 1호…)를 자동 배정
+   · 본채팅방 입장은 사회자 수락 후 받은 개인 입장 링크
+     (?live=1&code=번호-PIN) 또는 승인 코드(번호+PIN)로만 가능
+     — 현장 직접 입장 폼은 닫혀 있어요 (신청서는 /s4/apply/)
+   · 신청서는 /s4/apply/ 에서 status:"pending" 으로 접수되고,
+     사회자가 [✅ 수락 (번호 발급)]을 눌렀을 때 다음 번호(남자 N호, 여자 1호…)
+     + 4자리 PIN + 개인 초대 링크가 만들어져요
    · 채팅 닉네임·배지 색은 성별로 표시
        남자 하늘 · 여자 핑크 (성별 모르는 구경꾼·옛 신청서는 중립색)
    · Firebase 경로는 studio_s4/ 만 사용 (1기·2기와 완전 분리)
@@ -62,8 +65,8 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=7';
-import { createStore, demoTemplate } from './store.js?v=6';
+} from './data.js?v=8';
+import { createStore, demoTemplate } from './store.js?v=7';
 import {
   computeMatches,
   tallyVotes,
@@ -194,6 +197,7 @@ const S = {
   },
   tab: 'lounge',
   hostTab: 'control',
+  applyFilter: 'all', // 사회자 신청서 탭 상태 필터 (all | pending | assigned | rejected)
   chat: null,
   entry: freshEntry(),
   drafts: { lounge: '', chat: '', ann: '', watch: '' },
@@ -329,7 +333,12 @@ async function boot() {
   if (saved && saved.role !== 'host') clearMe();
 
   if (params.has('live') || params.has('join')) {
-    S.entry.step = 'form';
+    // 4기는 현장 직접 입장 폼이 닫혀 있어요 — 사회자 수락 후 받은
+    // 개인 입장 링크(승인 코드) 또는 번호+PIN으로만 입장해요
+    S.entry.step = 'recover';
+    S.entry.error = '';
+    S.entry.code = '';
+    S.entry.recover = { pid: ROSTER[0] ? ROSTER[0].id : '', pin: '' };
     render();
     return;
   }
@@ -968,7 +977,6 @@ function entryScreen() {
       ? `<span class="badge demo">체험 모드</span>`
       : `<span class="badge live">실시간 연결</span>`;
 
-  if (e.step === 'form') return joinFormScreen(modeBadge);
   if (e.step === 'recover') return recoverScreen(modeBadge);
   if (e.step === 'watch') return watchJoinScreen(modeBadge);
   if (e.step === 'host') return hostPinScreen();
@@ -980,97 +988,21 @@ function startScreen(modeBadge) {
     <div class="hero-photo"><img src="assets/hero.jpg" alt="사랑의 스튜디오 무대"></div>
     <p class="entry-kicker">1990년대 감성 소개팅 쇼 · <b>4기</b></p>
     <h1 class="logo">사랑의<br><em>스튜디오</em></h1>
-    <p class="entry-sub">나이 제한 없이 링크 하나로 바로 입장!<br>닉네임 옆 <b>색</b>으로 성별을 알아봐요</p>
+    <p class="entry-sub">4기는 사회자 수락 후 보내드린 개인 링크로 입장해요<br>닉네임 옆 <b>색</b>으로 성별을 알아봐요</p>
     ${genderLegend()}
+    <div class="lock-notice" role="note">
+      <b>🔒 4기 입장 안내</b>
+      <p>4기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요</p>
+      <a class="btn primary block" href="apply/">📝 4기 신청서 쓰러 가기</a>
+    </div>
     <div class="entry-card ticket">
-      <button class="btn primary block" data-act="entry-go-form">💌 참가자로 입장</button>
-      <button class="btn ghost block" data-act="entry-go-recover">🎟 초대 코드 · 번호 + PIN으로 입장</button>
+      <button class="btn primary block" data-act="entry-go-recover">🎟 승인 코드 · 번호 + PIN으로 입장</button>
       <button class="btn ghost block" data-act="entry-go-watch">🍿 구경꾼으로 입장</button>
       <button class="btn ghost block" data-act="entry-go-host">🎤 사회자로 입장</button>
-      <a class="link-btn" href="apply/">📝 4기 신청서 쓰러 가기</a>
     </div>
     <p class="entry-foot">${modeBadge} <span>${
       ROSTER.length ? `지금 ${ROSTER.length}명 입장 중` : '실명·연락처는 남기지 않아요'
     }</span></p>
-  </div>`;
-}
-
-function joinFormScreen(modeBadge) {
-  const e = S.entry;
-  const f = e.form;
-  const hasBand = AGE_BANDS.some((b) => b.key === f.ageBand);
-  const band = ageInfoOf(f.ageBand);
-  return `<div class="entry">
-    <div class="entry-bar">
-      <button class="icon-btn" data-act="entry-back" aria-label="뒤로">←</button>
-      <h2>입장</h2>
-      <span class="spacer"></span>
-    </div>
-    <form class="join-form ticket" data-form="join" novalidate>
-      <div class="jf-row">
-        <label class="jf-label" for="fHandle">스레드 아이디 <small>필수 · 본인 확인용으로만 쓰고 채팅방엔 공개되지 않아요</small></label>
-        <input id="fHandle" class="text-input" type="text" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="31" placeholder="kimmalgug (앞에 @는 빼도 돼요)" value="${esc(f.handle)}">
-      </div>
-
-      <div class="jf-row">
-        <span class="jf-label">성별 <small>필수</small></span>
-        <div class="seg">
-          <button type="button" class="seg-btn ${f.side === 'm' ? 'on m' : ''}" data-act="join-side" data-side="m">👨 남자</button>
-          <button type="button" class="seg-btn ${f.side === 'w' ? 'on w' : ''}" data-act="join-side" data-side="w">👩 여자</button>
-        </div>
-      </div>
-
-      <div class="jf-row">
-        <label class="jf-label" for="fNick">닉네임 <small>선택 · 채팅에는 남자 N호·여자 N호로만 보여요</small></label>
-        <input id="fNick" class="text-input" type="text" maxlength="10" placeholder="예: 말국" autocomplete="off" value="${esc(f.nick)}">
-      </div>
-
-      <div class="jf-row">
-        <span class="jf-label">나이대 <small>프로필에 표시돼요 (색은 성별로 칠해져요)</small></span>
-        <div class="age-picks">
-          ${AGE_BANDS.map(
-            (b) =>
-              `<button type="button" class="age-pick ${f.ageBand === b.key ? 'on' : ''}" data-act="join-age" data-band="${b.key}" aria-pressed="${f.ageBand === b.key}">${esc(b.label)}</button>`
-          ).join('')}
-        </div>
-        <div class="jf-year">
-          <input id="fYear" class="text-input" type="text" inputmode="numeric" maxlength="4" placeholder="출생연도" autocomplete="off" value="${esc(f.year)}">
-          <span class="muted">출생연도를 넣으면 나이대가 바로 선택돼요 (선택)</span>
-        </div>
-        <div class="jf-preview">
-          <span class="muted">미리보기</span>
-          <span class="badge age ${sexClassFor(f.side)} sm"><i class="age-dot"></i>${esc(f.nick.trim() || '번호로 표시')}</span>
-          ${f.team ? teamBadgeHtml(f.team) : ''}
-          <span class="muted">· ${f.side === 'w' ? '여자' : f.side === 'm' ? '남자' : '성별을 골라 주세요'}${hasBand ? ` · ${esc(band.label)}` : ' · 나이대를 골라 주세요'}</span>
-        </div>
-      </div>
-
-      <div class="jf-row">
-        <span class="jf-label">응원 구단 <small>필수 · 번호 옆에 표시돼요</small></span>
-        <div class="team-picks">
-          ${TEAMS.map(
-            (t) =>
-              `<button type="button" class="team-pick ${t.cls} ${f.team === t.key ? 'on' : ''}" data-act="join-team" data-team="${esc(t.key)}" aria-pressed="${f.team === t.key}"><i class="team-dot" aria-hidden="true"></i>${esc(t.short || t.label)}</button>`
-          ).join('')}
-        </div>
-      </div>
-
-      <div class="jf-row">
-        <label class="jf-label" for="fIntro">한 줄 소개 <small>짧게 한 줄이면 돼요</small></label>
-        <input id="fIntro" class="text-input" type="text" maxlength="60" placeholder="예: 삼성 라이온즈 직관 메이트 찾아요 ⚾" autocomplete="off" value="${esc(f.intro)}">
-      </div>
-
-      <div class="jf-row">
-        <label class="jf-label" for="fPin">재입장 PIN <small>숫자 4자리 · 이 기기에 기억돼요</small></label>
-        <input id="fPin" class="text-input pin-input" type="text" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off" value="${esc(f.pin)}">
-      </div>
-
-      ${e.error ? `<p class="pin-error">${esc(e.error)}</p>` : ''}
-      <button class="btn primary block" type="submit" ${S.registering ? 'disabled' : ''}>${
-        S.registering ? '입장 중...' : '💘 입장하기'
-      }</button>
-    </form>
-    <p class="entry-foot">${modeBadge} <span>나이 제한 없이 누구나 · 입장하면 ${f.side ? `${sideLabel(f.side)} 다음 번호` : '성별 다음 번호'}가 자동으로 붙어요</span></p>
   </div>`;
 }
 
@@ -1085,12 +1017,17 @@ function recoverScreen(modeBadge) {
   return `<div class="entry">
     <div class="entry-bar">
       <button class="icon-btn" data-act="entry-back" aria-label="뒤로">←</button>
-      <h2>다시 입장</h2>
+      <h2>승인 코드로 입장</h2>
       <span class="spacer"></span>
     </div>
-    <p class="pin-guide">번호를 배정받았다면 <b>초대 코드</b>나 <b>번호 + 재입장 PIN</b>으로 바로 들어와요<br><small>같은 기기·브라우저는 자동으로 기억해요</small></p>
+    <div class="lock-notice" role="note">
+      <b>🔒 4기는 사회자 수락 후 입장해요</b>
+      <p>4기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요</p>
+      <a class="btn primary block" href="apply/">📝 4기 신청서 쓰러 가기</a>
+    </div>
+    <p class="pin-guide">사회자가 수락하면서 보낸 <b>개인 입장 링크</b>를 누르거나, <b>번호 + 재입장 PIN</b>으로 바로 들어와요<br><small>같은 기기·브라우저는 자동으로 기억해요</small></p>
     <form class="code-form ticket" data-form="code" novalidate>
-      <label class="jf-label" for="codeInput">초대 코드로 바로 입장 <small>링크가 안 열릴 때</small></label>
+      <label class="jf-label" for="codeInput">개인 초대 코드로 바로 입장 <small>링크가 안 열릴 때</small></label>
       <div class="code-row">
         <input id="codeInput" class="text-input" type="text" autocapitalize="off" autocomplete="off" placeholder="예: m3-4821" value="${esc(e.code || '')}">
         <button class="btn primary" type="submit">입장</button>
@@ -1111,7 +1048,7 @@ function recoverScreen(modeBadge) {
             ${e.error ? `<p class="pin-error">${esc(e.error)}</p>` : ''}
             <button class="btn primary block" type="submit">💌 다시 입장하기</button>
           </form>`
-        : `<div class="card center"><p class="muted">아직 입장한 참가자가 없어요.<br>먼저 4기로 입장하거나 사회자에게 초대 코드를 받아 주세요!</p></div>`
+        : `<div class="card center"><p class="muted">아직 수락된 참가자가 없어요.<br>신청서를 먼저 쓰고 사회자의 수락을 받아 주세요!</p></div>`
     }
     <p class="entry-foot">${modeBadge} <span>PIN을 잊었다면 사회자에게 알려 주세요</span></p>
   </div>`;
@@ -2081,8 +2018,9 @@ function controlView() {
     </div>
 
     <div class="card share-card">
-      <span class="mini-label">현장 링크 · 바로 입장(공통)</span>
+      <span class="mini-label">입장 안내 링크 · 수락 후 개인 링크로 입장</span>
       <code class="link-box">${esc(liveUrl())}</code>
+      <p class="section-note" style="margin:6px 0 0">4기는 바로 입장하지 않아요 · 사회자가 신청서를 수락하면서 보내는 <b>개인 초대 링크 (code=번호-PIN)</b>로만 입장해요. 이 링크는 신청서·승인 코드 입장 화면으로 연결돼요.</p>
       <div class="btn-row">
         <button class="btn small" data-act="copy-live-url">🔗 링크 복사</button>
         <button class="btn small ghost" data-act="copy-live-text">📋 안내 문구 복사</button>
@@ -2118,7 +2056,7 @@ function controlView() {
       <span class="mini-label">바로 보내기</span>
       <div class="quick-row">
         ${[
-          '곧 시작합니다 💘 바로 입장해 주세요!',
+          '곧 시작합니다 💘 사회자 수락 후 받은 링크로 입장해 주세요!',
           '1부 · 자기소개 & 단체톡 시작!',
           '2부 · 첫인상 선택 시작!',
           '3부 · 최종 선택 시간이에요 💘',
@@ -2153,7 +2091,7 @@ function rosterView() {
       <h2>4기 참가자</h2>
       <span class="muted">남 ${MEN.length} · 여 ${WOMEN.length} · ${onlineCount()}명 접속</span>
     </div>
-    <p class="section-note">들어온 순서대로 번호가 자동으로 붙어요. <b>PIN</b>은 재입장할 때 쓰는 번호예요. 카드의 <b>1:1</b>을 누르면 그 사람과의 대화가 열려요.</p>
+    <p class="section-note">사회자가 신청서를 <b>수락(번호 발급)</b>한 순서대로 번호가 붙어요. <b>PIN</b>은 재입장할 때 쓰는 번호예요. 카드의 <b>1:1</b>을 누르면 그 사람과의 대화가 열려요.</p>
 
     <div class="roster-tools">
       <button class="btn small primary" data-act="copy-live-url">🔗 링크 복사</button>
@@ -2208,22 +2146,48 @@ function rosterCard(p) {
   </div>`;
 }
 
-/* ---------------- 4기 신청서 (studio_s4/applications) · 번호 배정 ---------------- */
+/* ---------------- 4기 신청서 (studio_s4/applications) · 사회자 수락 승인제 ---------------- */
+
+const APP_STATUS_LABEL = {
+  pending: '⏳ 대기 중',
+  assigned: '✅ 수락됨',
+  rejected: '🚫 보류/제외',
+};
+const APP_SORT_ORDER = { pending: 0, assigned: 1, rejected: 2 };
+
+/** 신청서 상태 — 대기(pending) · 수락(assigned) · 제외(rejected) */
+function appStatusOf(a) {
+  if (!a) return 'pending';
+  if (a.status === 'rejected') return 'rejected';
+  if (a.status === 'assigned') return 'assigned';
+  if (a.assigned && a.assigned.pid) return 'assigned';
+  if (a.pid && a.pin) return 'assigned';
+  return 'pending';
+}
 
 function sortedApplications() {
   return Object.entries(S.data.applications || {})
-    .map(([id, a]) => ({ ...a, id }))
+    .map(([id, a]) => ({ ...a, id, _st: appStatusOf(a) }))
     .filter((a) => a && a.side)
     .sort((a, b) => {
-      const aa = a.assigned ? 1 : 0;
-      const bb = b.assigned ? 1 : 0;
-      if (aa !== bb) return aa - bb;
+      const sa = APP_SORT_ORDER[a._st] == null ? 3 : APP_SORT_ORDER[a._st];
+      const sb = APP_SORT_ORDER[b._st] == null ? 3 : APP_SORT_ORDER[b._st];
+      if (sa !== sb) return sa - sb;
       return (b.at || 0) - (a.at || 0);
     });
 }
 
 function pendingApplications() {
-  return sortedApplications().filter((a) => !a.assigned);
+  return sortedApplications().filter((a) => a._st === 'pending');
+}
+
+function appCounts() {
+  const c = { all: 0, pending: 0, assigned: 0, rejected: 0 };
+  sortedApplications().forEach((a) => {
+    c.all += 1;
+    if (c[a._st] != null) c[a._st] += 1;
+  });
+  return c;
 }
 
 function maxNumOf(side) {
@@ -2234,9 +2198,14 @@ function nextNumOf(side) {
   return maxNumOf(side) + 1;
 }
 
+/** 사회자가 수락하며 보내는 개인 초대 링크 — https://.../love-studio/s4/?live=1&code={pid}-{pin} */
+function personalInviteUrl(pid) {
+  return inviteUrl(pid);
+}
+
 function pendingListText() {
   const list = pendingApplications();
-  if (!list.length) return '새 신청서가 없어요';
+  if (!list.length) return '대기 중인 신청서가 없어요';
   return list
     .map((a) => {
       const side = a.side === 'w' ? 'w' : 'm';
@@ -2249,64 +2218,85 @@ function pendingListText() {
 
 function applyCard(a) {
   const side = a.side === 'w' ? 'w' : 'm';
+  const st = a._st || appStatusOf(a);
   const bandKey = a.ageBand || ageBandOfYear(a.year);
   // 신청서 카드의 색도 성별 기준(남 하늘·여 핑크)
   const bandCls = sexClassFor(side);
   const bandLabel = ageLabelForBand(bandKey);
   const who = a.nick || a.handle || '이름 없음';
-  const assigned = a.assigned && a.assigned.pid ? byId(a.assigned.pid) : null;
+  const pid = (a.assigned && a.assigned.pid) || a.pid || '';
+  const assigned = pid ? byId(pid) : null;
+  const pin = (assigned && assigned.pin) || a.pin || '';
+  const num = (assigned && Number(assigned.num)) || Number(a.num) || 0;
+  const team = normalizeTeam(a.team) || (assigned && normalizeTeam(assigned.team)) || '';
   const nextNum = nextNumOf(side);
   const busy = !!S.assigning[a.id];
-  return `<div class="app-card apply-card ${a.assigned ? 'is-assigned' : ''}">
+  const inviteLink = st === 'assigned' && pid && pin ? personalInviteUrl(pid) : '';
+  return `<div class="app-card apply-card ${st === 'assigned' ? 'is-assigned' : st === 'rejected' ? 'is-rejected' : 'is-pending'}">
     <div class="app-head">
       <span class="badge age ${bandCls} num">${esc(bandKey)}</span>
       <div class="app-main">
-        <b><span class="badge age ${bandCls} sm"><i class="age-dot"></i>${esc(who)}</span>${teamInfoOf(a.team) ? teamBadgeHtml(a.team) : ''} <small>${sideLabel(side)} · ${esc(bandLabel)}${a.year ? ` · ${esc(String(a.year).slice(2))}년생` : ''}</small></b>
+        <b><span class="badge age ${bandCls} sm"><i class="age-dot"></i>${esc(who)}</span>${team ? teamBadgeHtml(team) : ''} <small>${sideLabel(side)} · ${esc(bandLabel)}${a.year ? ` · ${esc(String(a.year).slice(2))}년생` : ''}</small></b>
         <span class="handle">${a.handle ? '@' + esc(a.handle) : '<span class="missing">아이디 없음</span>'}${a.region ? ` · ${esc(a.region)}` : ''}</span>
       </div>
       <span class="app-when">${agoLabel(a.at)}</span>
     </div>
+    <div class="app-status-row"><span class="app-status ${st}">${esc(APP_STATUS_LABEL[st] || APP_STATUS_LABEL.pending)}</span></div>
     ${a.intro ? `<div class="app-quick">${esc(a.intro)}</div>` : ''}
     ${
-      a.assigned
+      st === 'assigned'
         ? `<div class="apply-assigned">
-            <div class="apply-assigned-info">✅ ${assigned ? `${esc(nameOf(assigned.id))}${teamOf(assigned.id) ? ` ${teamBadgeHtml(teamOf(assigned.id))}` : ''} · PIN ${esc(assigned.pin)}` : '배정됨'}</div>
-            ${assigned
-              ? `<div class="app-btns">
-                  <button class="mini-btn primary" data-act="copy-dm" data-id="${assigned.id}">초대 DM 문구</button>
-                  <button class="mini-btn" data-act="copy-link" data-id="${assigned.id}">초대 링크</button>
-                  <button class="mini-btn" data-act="copy-pin" data-id="${assigned.id}">PIN</button>
-                  <button class="mini-btn" data-act="open-dm" data-id="${assigned.id}">1:1</button>
-                </div>`
-              : ''}
+            <div class="apply-assigned-info">✅ ${num ? `${esc(sideLabel(side))} ${num}호` : '수락됨'}${team ? ` ${teamBadgeHtml(team)}` : ''} · PIN <b>${esc(pin)}</b></div>
+            ${inviteLink ? `<div class="invite-link-box"><span class="mini-label">개인 초대 링크</span><code>${esc(inviteLink)}</code></div>` : ''}
+            <div class="app-btns">
+              ${inviteLink ? `<button class="mini-btn primary" data-act="copy-invite-link" data-id="${esc(pid)}">📋 개인 초대 링크 복사</button>` : ''}
+              <button class="mini-btn" data-act="copy-dm" data-id="${esc(pid)}">초대 DM 문구</button>
+              <button class="mini-btn" data-act="copy-pin" data-id="${esc(pid)}">PIN</button>
+              <button class="mini-btn" data-act="open-dm" data-id="${esc(pid)}">1:1</button>
+            </div>
+          </div>`
+        : st === 'rejected'
+        ? `<div class="apply-rejected">
+            <div class="apply-rejected-info">🚫 보류/제외됨 · 번호·PIN 미발급 · 참가자 미등록</div>
           </div>`
         : `<div class="app-btns">
-            <button class="mini-btn primary" data-act="assign-app" data-id="${esc(a.id)}" ${busy ? 'disabled' : ''}>${busy ? '배정 중...' : `✅ ${sideLabel(side)} ${nextNum}호로 배정`}</button>
+            <button class="mini-btn primary" data-act="accept-app" data-id="${esc(a.id)}" ${busy ? 'disabled' : ''}>${busy ? '번호 발급 중...' : `✅ 수락 (번호 발급 · ${sideLabel(side)} ${nextNum}호)`}</button>
+            <button class="mini-btn danger" data-act="reject-app" data-id="${esc(a.id)}" ${busy ? 'disabled' : ''}>🚫 거절/제외</button>
           </div>`
     }
   </div>`;
 }
 
 function hostApplyView() {
-  const apps = sortedApplications();
-  const pending = pendingApplications().length;
+  const all = sortedApplications();
+  const c = appCounts();
+  const filter = ['all', 'pending', 'assigned', 'rejected'].includes(S.applyFilter) ? S.applyFilter : 'all';
+  const apps = filter === 'all' ? all : all.filter((a) => a._st === filter);
+  const filterBtn = (key, label) =>
+    `<button class="filter-chip ${filter === key ? 'on' : ''}" data-act="apply-filter" data-filter="${key}" aria-pressed="${filter === key}">${label}</button>`;
   return `<section class="pad">
-    <div class="section-head"><h2>4기 신청서 접수</h2><span class="muted">새 신청 ${pending} · 전체 ${apps.length}</span></div>
-    <p class="section-note">신청서는 <b>스레드 DM</b>으로 받아요. 확인하고 <b>번호 배정</b>을 누르면 그 성별의 다음 번호와 <b>PIN·초대 링크</b>가 자동으로 만들어져요. 스레드 아이디는 Firebase <code>studio_s4/</code>에만 저장돼요.</p>
+    <div class="section-head"><h2>4기 신청서 접수</h2><span class="muted">대기 ${c.pending} · 수락 ${c.assigned} · 제외 ${c.rejected}</span></div>
+    <p class="section-note">신청서는 <code>status:"pending"</code>으로 접수돼요. 확인하고 <b>✅ 수락 (번호 발급)</b>을 누르면 그 성별의 다음 번호·PIN·<b>개인 초대 링크</b>가 만들어져요. <b>🚫 거절/제외</b>는 번호·PIN을 만들지 않아요. 스레드 아이디는 Firebase <code>studio_s4/</code>에만 저장돼요.</p>
     <div class="roster-tools">
       <button class="btn small primary" data-act="copy-apply-url">📝 신청서 링크 복사</button>
       <button class="btn small ghost" data-act="copy-apply-text">📋 신청 안내 문구 복사</button>
-      <button class="btn small ghost" data-act="copy-live-url">🔗 현장 입장 링크 복사</button>
-      <button class="btn small ghost" data-act="copy-pending-list">⏳ 새 신청 요약 복사</button>
+      <button class="btn small ghost" data-act="copy-pending-list">⏳ 대기 신청 요약 복사</button>
+    </div>
+    <div class="filter-row" role="group" aria-label="신청서 상태 필터">
+      ${filterBtn('all', `전체 ${c.all}`)}
+      ${filterBtn('pending', `⏳ 대기 중 ${c.pending}`)}
+      ${filterBtn('assigned', `✅ 수락됨 ${c.assigned}`)}
+      ${filterBtn('rejected', `🚫 보류/제외 ${c.rejected}`)}
     </div>
     <button class="btn small ghost block" data-act="host-tab" data-tab="watch" style="margin-bottom:10px">🍿 방청 신청서 ${sortedAudienceApps().length}명 접수 · 구경꾼 탭에서 보기</button>
-    ${apps.length ? apps.map((a) => applyCard(a)).join('') : emptyState('아직 신청서가 없어요', '신청서 링크를 공유하면 접수되는 대로 여기에 바로 보여요')}
+    ${apps.length ? apps.map((a) => applyCard(a)).join('') : emptyState('신청서가 없어요', filter === 'all' ? '신청서 링크를 공유하면 접수되는 대로 여기에 바로 보여요' : '이 상태의 신청서가 없어요')}
     <p class="section-note center">번호 미리보기 · 다음 남자 ${nextNumOf('m')}호 · 다음 여자 ${nextNumOf('w')}호</p>
   </section>`;
 }
 
-function makePin() {
-  const used = new Set(ROSTER.map((p) => String(p.pin)));
+function makePin(people) {
+  const list = people && typeof people === 'object' ? people : S.people || {};
+  const used = new Set(Object.values(list).map((p) => (p && p.pin ? String(p.pin) : '')).filter(Boolean));
   for (let i = 0; i < 60; i += 1) {
     let n = 0;
     try {
@@ -2322,61 +2312,130 @@ function makePin() {
   return String(1000 + Math.floor(Math.random() * 9000));
 }
 
-async function assignApplication(appId) {
+/** ✅ 수락 (번호 발급) — 트랜잭션으로 다음 번호 + 4자리 PIN 생성 → participants 등록 + 신청서 status:assigned */
+async function acceptApplication(appId) {
   if (S.assigning[appId]) return;
   const app = (S.data.applications || {})[appId];
   if (!app) {
     toast('신청서를 찾지 못했어요');
     return;
   }
-  if (app.assigned && app.assigned.pid) {
-    toast('이미 배정된 신청서예요');
+  if (appStatusOf(app) === 'assigned') {
+    toast('이미 수락된 신청서예요');
     return;
   }
   S.assigning[appId] = true;
   render();
   try {
-    // 다른 기기에서 먼저 배정했을 수 있어 서버의 최신 값을 확인합니다
+    // 다른 기기에서 먼저 수락했을 수 있어 서버의 최신 값을 확인합니다
     const fresh = await S.store.get(`applications/${appId}`);
-    if (fresh && fresh.assigned && fresh.assigned.pid) {
+    if (!fresh) {
       delete S.assigning[appId];
-      toast('방금 이미 배정된 신청서예요');
+      toast('신청서를 찾지 못했어요');
       render();
       return;
     }
-    const side = app.side === 'w' ? 'w' : 'm';
-    const nVal = await S.store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, maxNumOf(side)) + 1);
-    const num = Number(nVal) || 1;
-    const id = `${side}${num}`;
-    const pin = makePin();
-    const year = app.year ? Number(app.year) : null;
-    const ageBand = AGE_BANDS.some((b) => b.key === app.ageBand) ? app.ageBand : ageBandOfYear(year) || '50';
-    const nick = String(app.nick || '').trim().slice(0, 10);
+    if (appStatusOf(fresh) === 'assigned') {
+      delete S.assigning[appId];
+      toast('방금 이미 수락된 신청서예요');
+      render();
+      return;
+    }
+    const side = fresh.side === 'w' ? 'w' : 'm';
+
+    // 충돌 방지 — counters/{side} 트랜잭션으로 다음 번호를 뽑고, 빈 번호가 나올 때까지 확인
+    let people = (await S.store.get('participants')) || {};
+    let num = 0;
+    let id = '';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const base = Object.values(people).reduce((m, p) => {
+        if (!p || typeof p !== 'object') return m;
+        const s = p.side === 'w' ? 'w' : 'm';
+        return s === side ? Math.max(m, Number(p.num) || 0) : m;
+      }, 0);
+      const nVal = await S.store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, base) + 1);
+      num = Number(nVal) || 0;
+      if (!num) throw new Error('번호 트랜잭션 결과가 비어 있어요');
+      id = `${side}${num}`;
+      people = (await S.store.get('participants')) || {};
+      if (!people[id]) break;
+      id = '';
+    }
+    if (!id) throw new Error('빈 번호를 찾지 못했어요');
+
+    const pin = makePin(people);
+    const now = Date.now();
+    const year = fresh.year ? Number(fresh.year) : null;
+    const ageBand = AGE_BANDS.some((b) => b.key === fresh.ageBand) ? fresh.ageBand : ageBandOfYear(year) || '50';
+    const nick = String(fresh.nick || '').trim().slice(0, 10);
     const rec = {
       side,
       num,
       nick,
-      team: normalizeTeam(app.team),
+      team: normalizeTeam(fresh.team),
       ageBand,
       year,
-      intro: String(app.intro || '').trim().slice(0, 60),
-      region: String(app.region || '').trim().slice(0, 20),
-      handle: String(app.handle || '').replace(/^@/, '').trim(),
+      intro: String(fresh.intro || '').trim().slice(0, 120),
+      region: String(fresh.region || '').trim().slice(0, 20),
+      handle: String(fresh.handle || '').replace(/^@/, '').trim(),
       pin,
-      at: Date.now(),
+      at: now,
+      assignedAt: now,
       appId,
     };
     await S.store.set(`participants/${id}`, rec);
-    await S.store.update(`applications/${appId}`, { assigned: { pid: id, num, side, at: Date.now() } });
+    await S.store.update(`applications/${appId}`, {
+      status: 'assigned',
+      pid: id,
+      num,
+      side,
+      pin,
+      assignedAt: now,
+      assigned: { pid: id, num, side, at: now },
+    });
     S.people = { ...(S.people || {}), [id]: rec };
     setRoster(S.people);
     delete S.assigning[appId];
     render();
-    toast(`${nameOf(id)} 배정 완료 (PIN ${pin})`);
+    toast(`${sideLabel(side)} ${num}호 수락 완료 · PIN ${pin}`);
   } catch (e) {
-    console.error('[4기] 신청서 배정 실패', e);
+    console.error('[4기] 신청서 수락 실패', e);
     delete S.assigning[appId];
-    toast('배정에 실패했어요. 잠시 뒤 다시 시도해 주세요');
+    toast('수락에 실패했어요. 잠시 뒤 다시 시도해 주세요');
+    render();
+  }
+}
+
+/** 🚫 거절/제외 — status:rejected 만 표시 (번호·PIN 미발급, 참가자 미등록) */
+async function rejectApplication(appId) {
+  if (S.assigning[appId]) return;
+  const app = (S.data.applications || {})[appId];
+  if (!app) {
+    toast('신청서를 찾지 못했어요');
+    return;
+  }
+  if (appStatusOf(app) === 'assigned') {
+    toast('이미 수락된 신청서는 제외할 수 없어요');
+    return;
+  }
+  S.assigning[appId] = true;
+  render();
+  try {
+    const fresh = await S.store.get(`applications/${appId}`);
+    if (fresh && appStatusOf(fresh) === 'assigned') {
+      delete S.assigning[appId];
+      toast('이미 수락된 신청서예요');
+      render();
+      return;
+    }
+    await S.store.update(`applications/${appId}`, { status: 'rejected', rejectedAt: Date.now() });
+    delete S.assigning[appId];
+    render();
+    toast('보류/제외로 표시했어요 · 번호·PIN은 발급하지 않았어요');
+  } catch (e) {
+    console.error('[4기] 신청서 제외 실패', e);
+    delete S.assigning[appId];
+    toast('처리에 실패했어요. 잠시 뒤 다시 시도해 주세요');
     render();
   }
 }
@@ -2702,10 +2761,13 @@ function wireEvents() {
 
 function handleAction(act, el, e) {
   switch (act) {
-    /* 입장 */
+    /* 입장 — 4기는 사회자 수락 후 받은 개인 링크 또는 승인 코드로만 입장해요 */
     case 'entry-go-form':
-      S.entry.step = 'form';
+      // 현장 직접 입장 폼은 닫혔어요 → 승인 코드 입장 화면으로
+      S.entry.step = 'recover';
       S.entry.error = '';
+      S.entry.code = '';
+      S.entry.recover = { pid: ROSTER[0] ? ROSTER[0].id : '', pin: '' };
       render();
       break;
     case 'entry-go-host':
@@ -2932,10 +2994,23 @@ function handleAction(act, el, e) {
       copyText(inviteDmText(el.dataset.id), `${nameOf(el.dataset.id)} 초대 DM 문구 복사 완료`);
       break;
     case 'copy-pending-list':
-      copyText(pendingListText(), '새 신청 요약 복사 완료');
+      copyText(pendingListText(), '대기 신청 요약 복사 완료');
       break;
+    case 'copy-invite-link': {
+      const pid = el.dataset.id;
+      copyText(personalInviteUrl(pid), `${nameOf(pid)} 개인 초대 링크 복사 완료`);
+      break;
+    }
+    case 'accept-app':
     case 'assign-app':
-      assignApplication(el.dataset.id);
+      acceptApplication(el.dataset.id);
+      break;
+    case 'reject-app':
+      rejectApplication(el.dataset.id);
+      break;
+    case 'apply-filter':
+      S.applyFilter = ['all', 'pending', 'assigned', 'rejected'].includes(el.dataset.filter) ? el.dataset.filter : 'all';
+      render();
       break;
     case 'host-tab-apply':
       S.hostTab = 'apply';
@@ -3066,17 +3141,6 @@ function closeChat() {
 
 /* ---------------- 입장 처리 ---------------- */
 
-function validateJoin({ handle, side, team, ageBand, pin }) {
-  if (!handle) return '스레드 아이디를 적어 주세요 (@ 없이, 본인 확인용으로만 쓰여요)';
-  if (!isValidHandle(handle))
-    return '스레드 아이디는 영문·숫자·밑줄(_)·마침표(.)만, 띄어쓰기 없이 2~30자로 적어 주세요';
-  if (side !== 'm' && side !== 'w') return '성별을 골라 주세요 (남자 / 여자)';
-  if (!teamInfoOf(team)) return '응원 구단을 골라 주세요 (KBO 10개 구단 · 야구 안 봄/기타)';
-  if (!AGE_BANDS.some((b) => b.key === ageBand)) return '나이대를 골라 주세요 (20대 / 30대 / 40대 / 50대+)';
-  if (!/^\d{4}$/.test(pin)) return '재입장 PIN은 숫자 4자리로 정해 주세요';
-  return '';
-}
-
 function isReservedWatchNick(nick) {
   const n = String(nick || '').trim();
   return n === '사회자' || /^사회자\b/.test(n) || n.toLowerCase() === 'host';
@@ -3102,75 +3166,6 @@ function nextWatchNick(side, chat) {
   let n = max + 1;
   while (used.has(`${prefix} ${n}`.toLowerCase())) n += 1;
   return `${prefix} ${n}`;
-}
-
-async function submitJoin() {
-  if (S.registering) return;
-  const f = S.entry.form;
-
-  // 화면에 남아 있는 최신 값을 한 번 더 읽어 옵니다
-  const handleEl = document.getElementById('fHandle');
-  const nickEl = document.getElementById('fNick');
-  const introEl = document.getElementById('fIntro');
-  const pinEl = document.getElementById('fPin');
-  const yearEl = document.getElementById('fYear');
-  if (handleEl) f.handle = handleEl.value;
-  if (nickEl) f.nick = nickEl.value;
-  if (introEl) f.intro = introEl.value;
-  if (pinEl) f.pin = pinEl.value;
-  if (yearEl) f.year = yearEl.value;
-
-  const handle = normalizeHandle(f.handle);
-  const side = f.side === 'w' ? 'w' : f.side === 'm' ? 'm' : '';
-  const nick = String(f.nick || '').trim().replace(/\s+/g, ' ').slice(0, 10);
-  const intro = String(f.intro || '').trim().slice(0, 60);
-  const year = String(f.year || '').replace(/\D/g, '').slice(0, 4);
-  const pin = String(f.pin || '').replace(/\D/g, '').slice(0, 4);
-  let ageBand = f.ageBand;
-  if (!AGE_BANDS.some((b) => b.key === ageBand) && year) ageBand = ageBandOfYear(year);
-
-  const team = normalizeTeam(f.team);
-  const err = validateJoin({ handle, side, team, ageBand, pin });
-  if (err) {
-    S.entry.error = err;
-    render();
-    return;
-  }
-
-  S.registering = true;
-  S.entry.error = '';
-  render();
-  try {
-    const nVal = await S.store.transaction(`counters/${side}`, (cur) => Math.max(Number(cur) || 0, maxNumOf(side)) + 1);
-    const num = Number(nVal) || 1;
-    const id = `${side}${num}`;
-    const rec = {
-      side,
-      num,
-      handle,
-      nick,
-      team,
-      ageBand,
-      year: year ? Number(year) : null,
-      intro,
-      pin,
-      at: Date.now(),
-    };
-    await S.store.set(`participants/${id}`, rec);
-
-    // 구독이 오기 전 잠깐 화면이 비지 않도록 낙관적으로 명단에 넣어 둡니다
-    S.people = { ...(S.people || {}), [id]: rec };
-    setRoster(S.people);
-
-    S.registering = false;
-    login({ role: 'participant', pid: id, pin });
-    toast(`${sideLabel(side)} ${num}호로 입장했어요 💘`);
-  } catch (e) {
-    console.error('[4기] 입장 실패', e);
-    S.registering = false;
-    S.entry.error = '입장에 실패했어요. 잠시 뒤 다시 시도해 주세요.';
-    render();
-  }
 }
 
 async function submitWatch() {
@@ -3258,7 +3253,11 @@ function submitRecover() {
 
 async function handleSubmit(kind, form) {
   if (kind === 'join') {
-    submitJoin();
+    // 현장 직접 입장 폼은 닫혔어요 — 신청서 + 사회자 수락(승인 코드)으로만 입장
+    S.entry.step = 'recover';
+    S.entry.error = '';
+    toast('4기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요');
+    render();
     return;
   }
   if (kind === 'recover') {

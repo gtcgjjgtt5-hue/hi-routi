@@ -331,6 +331,35 @@ export function demoTemplate() {
         at: now - 1000 * 60 * 11,
       },
     },
+    // 사회자 신청서 탭 체험용 — 대기 중(pending) 신청서 2건 (번호·PIN 없음)
+    applications: {
+      'demo-app-1': {
+        handle: 'baseball_girl_93',
+        nick: '직관메이트',
+        side: 'w',
+        team: '삼성',
+        ageBand: '30',
+        year: 1993,
+        region: '대구 북구',
+        intro: '주말마다 라이온즈파크 직관 가요 ⚾ 대화 편한 분 좋아요',
+        status: 'pending',
+        at: now - 1000 * 60 * 26,
+        updatedAt: now - 1000 * 60 * 26,
+      },
+      'demo-app-2': {
+        handle: 'sajik_seagull_88',
+        nick: '부산갈매기',
+        side: 'm',
+        team: '롯데',
+        ageBand: '30',
+        year: 1988,
+        region: '부산 사하구',
+        intro: '사직야구장 단골 · 영화 좋아해요 · 편하게 말 걸어 주세요',
+        status: 'pending',
+        at: now - 1000 * 60 * 18,
+        updatedAt: now - 1000 * 60 * 18,
+      },
+    },
     status: { round: 'r1', updatedAt: now },
     announcements: {
       a1: {

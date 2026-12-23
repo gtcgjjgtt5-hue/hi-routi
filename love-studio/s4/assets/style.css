@@ -3012,6 +3012,116 @@ p {
   font-size: 11.5px;
 }
 
+/* ── 4기 사회자 수락 승인제 UI ── */
+.app-card.apply-card.is-pending {
+  border-left-color: #e6c36a;
+}
+.app-card.apply-card.is-rejected {
+  border-left-color: #d7c7c0;
+  background: #faf7f4;
+  opacity: 0.88;
+}
+.app-status-row {
+  margin: 6px 0 2px;
+}
+.app-status {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  border: 1px solid transparent;
+}
+.app-status.pending {
+  background: #fff6dd;
+  border-color: #e6c36a;
+  color: #8a6100;
+}
+.app-status.assigned {
+  background: #e9f7ee;
+  border-color: #b9d9c3;
+  color: #1f7a52;
+}
+.app-status.rejected {
+  background: #f3eded;
+  border-color: #d7c7c0;
+  color: #7a6660;
+}
+.apply-rejected {
+  margin-top: 6px;
+  padding-top: 7px;
+  border-top: 1px dashed #e6d6c4;
+}
+.apply-rejected-info {
+  font-size: 12px;
+  font-weight: 700;
+  color: #7a6660;
+}
+.invite-link-box {
+  margin: 4px 0 7px;
+  padding: 7px 9px;
+  border: 1.5px dashed #b9d9c3;
+  border-radius: 11px;
+  background: #f4fbf6;
+  text-align: left;
+}
+.invite-link-box .mini-label {
+  display: block;
+  margin-bottom: 2px;
+}
+.invite-link-box code {
+  display: block;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: #1f5d43;
+  word-break: break-all;
+}
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 10px;
+}
+.filter-chip {
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.filter-chip.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff3df;
+}
+
+/* 4기 입장 잠금 안내 — 현장 직접 입장 닫힘 */
+.lock-notice {
+  margin: 0 0 12px;
+  padding: 12px 13px;
+  border: 1.5px solid #e6c36a;
+  border-radius: 15px;
+  background: #fffbef;
+  color: #6b4e00;
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+}
+.lock-notice > b {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
+.lock-notice p {
+  margin: 0 0 8px;
+}
+.lock-notice .btn {
+  width: 100%;
+  text-decoration: none;
+}
+
 /* ============================================================
    3기 구경꾼(방청객) 창 — studio_s3/audience/chat
    ------------------------------------------------------------

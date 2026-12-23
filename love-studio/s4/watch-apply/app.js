@@ -12,8 +12,8 @@
    · 비계정·닉네임만 적는 신청은 받지 않아요 (스레드 아이디 검증)
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=6';
-import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=7';
+import { createStore } from '../js/store.js?v=7';
+import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=8';
 
 const APPLY_PATH = 'audience_applications'; // store.js ROOT(studio_s4) 아래 경로
 
