@@ -16,8 +16,17 @@
      공개 저장소(data.js 등)에는 넣지 않습니다.
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=5';
-import { AGE_BANDS, ageBandOfYear, ageClassForBand, ageLabelForBand } from '../js/data.js?v=6';
+import { createStore } from '../js/store.js?v=6';
+import {
+  AGE_BANDS,
+  TEAMS,
+  ageBandOfYear,
+  ageClassForBand,
+  ageLabelForBand,
+  teamInfoOf,
+  normalizeTeam,
+  teamBadgeHtml,
+} from '../js/data.js?v=7';
 
 const APPLY_PATH = 'applications'; // store.js ROOT(studio_s3) 아래 경로
 
@@ -97,6 +106,18 @@ function ageChoices(checked) {
   </div>`;
 }
 
+function teamChoices(checked) {
+  return `<div class="team-choice-row">
+    ${TEAMS.map(
+      (t) =>
+        `<label class="team-choice ${t.cls}">
+          <input type="radio" name="team" value="${esc(t.key)}"${checked === t.key ? ' checked' : ''}>
+          <span><i class="team-dot" aria-hidden="true"></i>${esc(t.short || t.label)}</span>
+        </label>`
+    ).join('')}
+  </div>`;
+}
+
 function renderForm() {
   const demoNote =
     store && store.mode === 'demo'
@@ -132,6 +153,12 @@ function renderForm() {
           { value: 'w', label: '🤍 여자' },
         ])}
         <div class="field-msg" id="msg-side"></div>
+      </div>
+
+      <div class="field">
+        <div class="field-label">응원 구단 <span class="req">필수</span></div>
+        ${teamChoices('')}
+        <div class="field-msg" id="msg-team">고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요</div>
       </div>
 
       <div class="field">
@@ -201,6 +228,12 @@ function bindForm() {
   form.querySelectorAll('input[name="side"]').forEach((el) => {
     el.addEventListener('change', () => setMsg('side', ''));
   });
+  form.querySelectorAll('input[name="team"]').forEach((el) => {
+    el.addEventListener('change', () => {
+      setMsg('team', '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요');
+      form.querySelectorAll('.team-choice').forEach((x) => x.classList.remove('invalid'));
+    });
+  });
   form.querySelectorAll('input[name="ageBand"]').forEach((el) => {
     el.addEventListener('change', () => {
       setMsg('age', '');
@@ -263,6 +296,7 @@ function readForm() {
     handle: normalizeHandle(get('handle')),
     nick: get('nick').slice(0, 10),
     side: get('side'),
+    team: get('team'),
     ageBand: get('ageBand'),
     year: yearRaw,
     region: get('region').slice(0, 20),
@@ -280,6 +314,11 @@ function validate(v) {
       setMsg('age', msg);
       return;
     }
+    if (key === 'team') {
+      form.querySelectorAll('.team-choice').forEach((x) => x.classList.add('invalid'));
+      setMsg('team', msg);
+      return;
+    }
     const input = $(`#f-${key}`);
     if (input) input.classList.add('invalid');
     setMsg(key, msg);
@@ -289,6 +328,8 @@ function validate(v) {
   else if (!isValidHandle(v.handle)) mark('handle', '아이디는 영문·숫자·밑줄(_)·마침표(.)만 쓸 수 있어요');
 
   if (v.side !== 'm' && v.side !== 'w') mark('side', '성별을 골라 주세요');
+
+  if (!teamInfoOf(v.team)) mark('team', '응원 구단을 골라 주세요 (KBO 10개 구단 · 야구 안 봄/기타)');
 
   if (v.year) {
     if (!validYearNumber(v.year)) mark('year', '출생연도를 다시 확인해 주세요 (1940년생부터)');
@@ -307,13 +348,24 @@ async function onSubmit(e) {
 
   const form = $('#applyForm');
   form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
-  ['handle', 'side', 'age', 'year', 'region'].forEach((k) => setMsg(k, k === 'handle' ? '같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요' : k === 'age' ? '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드' : ''));
+  ['handle', 'side', 'team', 'age', 'year', 'region'].forEach((k) =>
+    setMsg(
+      k,
+      k === 'handle'
+        ? '같은 아이디로 다시 보내도 번호는 그대로예요 · 보내는 즉시 번호·PIN이 나와요'
+        : k === 'team'
+        ? '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요'
+        : k === 'age'
+        ? '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드'
+        : ''
+    )
+  );
 
   const raw = readForm();
   const errors = validate(raw);
   if (errors.length) {
     showFormError(errors[0]);
-    const first = $('.apply-input.invalid, .age-choice.invalid');
+    const first = $('.apply-input.invalid, .age-choice.invalid, .team-choice.invalid');
     if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
@@ -344,6 +396,7 @@ async function onSubmit(e) {
           handle: dup[1].handle || raw.handle,
           nick: dup[1].nick || raw.nick,
           side: existing.side,
+          team: normalizeTeam(dup[1].team) || normalizeTeam(raw.team),
           ageBand: dup[1].ageBand || ageBand,
           year: dup[1].year || yearNum,
           region: dup[1].region || raw.region,
@@ -367,6 +420,7 @@ async function onSubmit(e) {
       handle: raw.handle,
       nick: raw.nick,
       side: raw.side,
+      team: normalizeTeam(raw.team),
       ageBand,
       year: yearNum,
       region: raw.region,
@@ -501,6 +555,7 @@ async function assignNow(appId, app) {
     side,
     num,
     nick,
+    team: normalizeTeam(app.team),
     ageBand,
     year,
     intro: String(app.intro || '').trim().slice(0, 60),
@@ -568,6 +623,7 @@ function renderDone(rec) {
     <div class="done-ticket">
       <span class="done-ticket-cap">${rec.already ? '내 번호 (기존)' : '내 번호'}</span>
       <strong class="done-ticket-num">${esc(numLabel)}</strong>
+      ${teamBadgeHtml(rec.team) ? `<div class="done-ticket-team">${teamBadgeHtml(rec.team)}</div>` : ''}
       <span class="done-ticket-pin">재입장 PIN <b>${esc(rec.pin || '----')}</b></span>
     </div>
     <p class="done-save-note">📸 지금 화면을 꼭 캡처해 두세요 · 나중에 다시 들어올 때 번호와 PIN이 필요해요</p>
@@ -578,12 +634,14 @@ function renderDone(rec) {
     <div class="done-badge-row">
       <span class="badge age ${bandCls}"><i class="age-dot"></i>${esc(bandLabel)}</span>
       <span class="badge ${side} sm">${esc(sideLabelOf(side))}</span>
+      ${teamBadgeHtml(rec.team)}
     </div>
 
     <div class="done-summary">
       <div class="done-row"><span>스레드 아이디</span><b>@${esc(rec.handle)}</b></div>
       <div class="done-row"><span>번호 · PIN</span><b>${esc(numLabel)} · ${esc(rec.pin || '')}</b></div>
       <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(side))} · ${esc(bandLabel)}${rec.year ? ` (${esc(String(rec.year).slice(2))}년생)` : ''}</b></div>
+      ${teamInfoOf(rec.team) ? `<div class="done-row"><span>응원 구단</span><b>${esc(teamInfoOf(rec.team).name)}</b></div>` : ''}
       ${rec.nick ? `<div class="done-row"><span>닉네임</span><b>${esc(rec.nick)}</b></div>` : ''}
       <div class="done-row"><span>지역</span><b>${esc(rec.region)}</b></div>
       ${rec.intro ? `<div class="done-row"><span>한 줄 소개</span><b>${esc(rec.intro)}</b></div>` : ''}

@@ -58,6 +58,65 @@ export function ageBandOfYear(year) {
   return '50';
 }
 
+/* ---------------- 응원 구단 ----------------
+   KBO 10개 구단 + 기타(야구 안 봄) — 신청서·현장 입장에서 필수로 고르고,
+   번호(남자 N호·여자 N호) 옆에 작은 구단 칩으로 표시합니다.
+   저장 값은 짧은 표기(key) 예: '삼성', 'LG', 'KIA' ...
+   team 필드가 비어 있는 기존 참가자는 칩을 그리지 않습니다(빈 문자열). */
+
+export const TEAMS = [
+  { key: '삼성', label: '삼성', name: '삼성 라이온즈', cls: 'team-samsung', color: '#074CA1', soft: '#e3eefb', ink: '#074CA1' },
+  { key: 'LG', label: 'LG', name: 'LG 트윈스', cls: 'team-lg', color: '#C30452', soft: '#fde4ee', ink: '#a80347' },
+  { key: 'KIA', label: 'KIA', name: 'KIA 타이거즈', cls: 'team-kia', color: '#EA0029', soft: '#ffe3e8', ink: '#c40022' },
+  { key: '두산', label: '두산', name: '두산 베어스', cls: 'team-doosan', color: '#131230', soft: '#e6e6ec', ink: '#131230' },
+  { key: '롯데', label: '롯데', name: '롯데 자이언츠', cls: 'team-lotte', color: '#041E42', soft: '#e1e8f1', ink: '#041E42' },
+  { key: '한화', label: '한화', name: '한화 이글스', cls: 'team-hanwha', color: '#FC4E00', soft: '#ffe9dc', ink: '#c23c00' },
+  { key: 'SSG', label: 'SSG', name: 'SSG 랜더스', cls: 'team-ssg', color: '#CE0E2D', soft: '#ffe2e6', ink: '#b00c27' },
+  { key: 'KT', label: 'KT', name: 'KT 위즈', cls: 'team-kt', color: '#1a1a1a', soft: '#ececec', ink: '#1a1a1a' },
+  { key: 'NC', label: 'NC', name: 'NC 다이노스', cls: 'team-nc', color: '#315288', soft: '#e4ebf5', ink: '#274374' },
+  { key: '키움', label: '키움', name: '키움 히어로즈', cls: 'team-kiwoom', color: '#570514', soft: '#f4e2e5', ink: '#570514' },
+  { key: '기타', label: '야구 안 봄/기타', name: '야구 안 봄 / 기타', short: '기타', cls: 'team-etc', color: '#8a7a6b', soft: '#efe9e0', ink: '#6b5a50' },
+];
+
+/** 입력값(짧은 표기·정식 이름·소문자)을 TEAMS 레코드로 — 없으면 null */
+export function teamInfoOf(v) {
+  const raw = String(v == null ? '' : v).trim();
+  if (!raw) return null;
+  const low = raw.toLowerCase().replace(/\s+/g, '');
+  return (
+    TEAMS.find((t) => {
+      const keys = [t.key, t.label, t.name, t.short || ''].filter(Boolean);
+      return keys.some((k) => k.toLowerCase().replace(/\s+/g, '') === low);
+    }) || null
+  );
+}
+
+/** 저장용 값 정리 — 아는 구단이면 key, 모르거나 비면 '' */
+export function normalizeTeam(v) {
+  const t = teamInfoOf(v);
+  return t ? t.key : '';
+}
+
+/** 참가자 id → 구단 레코드 (team 필드가 없으면 null) */
+export function teamOf(id) {
+  if (!id || id === 'host') return null;
+  const p = byId(id);
+  return p ? teamInfoOf(p.team) : null;
+}
+
+export function teamLabelOf(id) {
+  const t = teamOf(id);
+  return t ? t.label : '';
+}
+
+/** 번호 옆에 붙는 작은 구단 칩 HTML — team 필드가 없으면 빈 문자열 */
+export function teamBadgeHtml(team) {
+  const t = team && typeof team === 'object' ? teamInfoOf(team.key || team.label) : teamInfoOf(team);
+  if (!t) return '';
+  const label = t.short || t.label;
+  return `<span class="team-chip ${t.cls}" title="${t.name}"><i class="team-dot" aria-hidden="true"></i>${label}</span>`;
+}
+
 /* ---------------- 진행 단계 ---------------- */
 
 export const ROUNDS = [
@@ -138,6 +197,7 @@ export function setRoster(map) {
         num,
         nick: String(p.nick || '').trim(),
         ageBand,
+        team: normalizeTeam(p.team),
         intro: String(p.intro || '').trim(),
         pin: String(p.pin || ''),
         at: Number(p.at) || 0,
@@ -370,7 +430,8 @@ export function oneLineProfile(id) {
   const p = byId(id);
   if (!p) return '';
   const heart = p.side === 'm' ? '🩵' : '🤍';
-  return `${heart} ${nameOf(id)} (${ageLabelOf(id)}) ➡️ ${p.intro || '한 줄 소개 없음'}`;
+  const team = teamOf(id);
+  return `${heart} ${nameOf(id)} (${ageLabelOf(id)})${team ? ` · ⚾ ${team.label}` : ''} ➡️ ${p.intro || '한 줄 소개 없음'}`;
 }
 
 export function cardRows(id) {
@@ -380,6 +441,7 @@ export function cardRows(id) {
     ['나이대', ageLabelOf(id)],
     ['성별', sideLabel(p.side)],
     ['번호', numLabelOf(id)],
+    ['응원 구단', p.team ? (teamInfoOf(p.team) ? teamInfoOf(p.team).name : p.team) : ''],
     ['출생연도', p.year ? `${p.year}년생` : ''],
     ['거주 지역', p.region || ''],
     ['스레드 아이디', p.handle ? `@${p.handle}` : ''],

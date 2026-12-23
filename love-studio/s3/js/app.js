@@ -16,6 +16,7 @@ import {
   MEN,
   WOMEN,
   AGE_BANDS,
+  TEAMS,
   ROUNDS,
   MAX_MSG,
   LOUNGE_MAX,
@@ -40,6 +41,10 @@ import {
   ageCounts,
   nicknameTaken,
   checkPin,
+  teamInfoOf,
+  teamOf,
+  teamBadgeHtml,
+  normalizeTeam,
   oneLineProfile,
   cardRows,
   rosterListText,
@@ -57,8 +62,8 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=6';
-import { createStore, demoTemplate } from './store.js?v=5';
+} from './data.js?v=7';
+import { createStore, demoTemplate } from './store.js?v=6';
 import {
   computeMatches,
   tallyVotes,
@@ -128,7 +133,7 @@ function freshEntry() {
     hostPin: '',
     error: '',
     code: '',
-    form: { side: 'm', nick: '', ageBand: '', year: '', intro: '', pin: '' },
+    form: { side: 'm', nick: '', team: '', ageBand: '', year: '', intro: '', pin: '' },
     recover: { pid: '', pin: '' },
     watch: { nick: '', ageBand: 'none' },
   };
@@ -822,11 +827,18 @@ function loadingScreen() {
 
 /* ---------------- 성별 컬러 도우미 ---------------- */
 
-/** 닉네임 색 배지 (남자 하늘 · 여자 핑크 · 성별 모르면 중립색) */
+/** 참가자 id 옆 응원 구단 칩 — team 필드가 없으면 빈 문자열 */
+function teamChipOf(pid) {
+  if (!pid || pid === 'host') return '';
+  const t = teamOf(pid);
+  return t ? teamBadgeHtml(t) : '';
+}
+
+/** 닉네임 색 배지 (남자 하늘 · 여자 핑크 · 성별 모르면 중립색) + 응원 구단 칩 */
 function nameBadge(pid, extra = '') {
   if (pid === 'host') return `<span class="badge host sm">🎤 사회자</span>`;
   if (!byId(pid)) return `<span class="badge age sex-none sm"><i class="age-dot"></i>알 수 없음</span>`;
-  return `<span class="badge age ${sexClassOf(pid)} ${extra}"><i class="age-dot"></i>${esc(nameOf(pid))}</span>`;
+  return `<span class="badge age ${sexClassOf(pid)} ${extra}"><i class="age-dot"></i>${esc(nameOf(pid))}</span>${teamChipOf(pid)}`;
 }
 
 /** 말풍선 위 이름 + 번호 */
@@ -929,7 +941,18 @@ function joinFormScreen(modeBadge) {
         <div class="jf-preview">
           <span class="muted">미리보기</span>
           <span class="badge age ${sexClassFor(f.side)} sm"><i class="age-dot"></i>${esc(f.nick.trim() || '닉네임')}</span>
+          ${f.team ? teamBadgeHtml(f.team) : ''}
           <span class="muted">· ${f.side === 'w' ? '여자' : '남자'}${hasBand ? ` · ${esc(band.label)}` : ' · 나이대를 골라 주세요'}</span>
+        </div>
+      </div>
+
+      <div class="jf-row">
+        <span class="jf-label">응원 구단 <small>필수 · 번호 옆에 표시돼요</small></span>
+        <div class="team-picks">
+          ${TEAMS.map(
+            (t) =>
+              `<button type="button" class="team-pick ${t.cls} ${f.team === t.key ? 'on' : ''}" data-act="join-team" data-team="${esc(t.key)}" aria-pressed="${f.team === t.key}"><i class="team-dot" aria-hidden="true"></i>${esc(t.short || t.label)}</button>`
+          ).join('')}
         </div>
       </div>
 
@@ -958,7 +981,7 @@ function recoverScreen(modeBadge) {
   if (!r.pid && ROSTER.length) r.pid = ROSTER[0].id;
   const options = ROSTER.map(
     (p) =>
-      `<option value="${esc(p.id)}" ${r.pid === p.id ? 'selected' : ''}>${esc(nameOf(p.id))} (${esc(ageLabelOf(p.id))})</option>`
+      `<option value="${esc(p.id)}" ${r.pid === p.id ? 'selected' : ''}>${esc(nameOf(p.id))} (${esc(ageLabelOf(p.id))})${teamOf(p.id) ? ` · ${esc(teamOf(p.id).label)}` : ''}</option>`
   ).join('');
   return `<div class="entry">
     <div class="entry-bar">
@@ -1472,7 +1495,7 @@ function replyQuote(rq) {
   const target = rq.id ? ` data-target="${esc(rq.id)}"` : '';
   const cls = rq.pid ? sexClassOf(rq.pid) : 'sex-none';
   return `<button class="msg-quote" type="button" data-act="jump-msg"${target} aria-label="${esc(who)}의 원래 메시지 보기">
-    <span class="rq-who name-age ${cls}">↳ ${esc(who)}</span>
+    <span class="rq-who name-age ${cls}">↳ ${esc(who)}</span>${teamChipOf(rq.pid)}
     <span class="rq-text">${esc(rq.text || '메시지')}</span>
   </button>`;
 }
@@ -1531,7 +1554,7 @@ function replyBar(reply) {
   return `<div class="composer-reply" data-slot="extra">
     <span class="cr-icon" aria-hidden="true">↩</span>
     <div class="cr-meta">
-      <b class="name-age ${cls}">${esc(who)}에게 답장</b>
+      <b class="name-age ${cls}">${esc(who)}에게 답장</b>${teamChipOf(reply.pid)}
       <span>${esc(reply.text || '메시지')}</span>
     </div>
     <button class="preview-x" type="button" data-act="cancel-reply" aria-label="답장 취소">✕</button>
@@ -1610,7 +1633,7 @@ function pickChip(label, id) {
   return `<span class="pick-chip ${id ? 'on' : ''}">
     <em>${label}</em>${
       id
-        ? `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b><small>${esc(ageLabelOf(id))}</small>`
+        ? `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b>${teamChipOf(id)}<small>${esc(ageLabelOf(id))}</small>`
         : '<b>—</b>'
     }
   </span>`;
@@ -1624,7 +1647,7 @@ function pickSection(kind, title, sub, list, selected) {
         .map(
           (p) =>
             `<button class="pick ${p.side} ${selected === p.id ? 'on' : ''}" data-act="pick" data-kind="${kind}" data-id="${p.id}" aria-label="${esc(nameOf(p.id))} ${esc(ageLabelOf(p.id))}">
-              <b>${p.num}</b><span class="name-age ${sexClassOf(p.id)}">${esc(ageLabelOf(p.id))}</span>
+              <b>${p.num}</b><span class="name-age ${sexClassOf(p.id)}">${esc(ageLabelOf(p.id))}</span>${teamChipOf(p.id)}
             </button>`
         )
         .join('')}
@@ -1707,7 +1730,7 @@ function resultView() {
 
 function pickSummary(v, plain) {
   const parts = [];
-  const nm = (id) => (plain ? nameOf(id) : `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b>`);
+  const nm = (id) => (plain ? nameOf(id) : `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b>${teamChipOf(id)}`);
   if (v.final) parts.push(plain ? `최종 ${nameOf(v.final)}` : `최종 ${nm(v.final)}`);
   if (v.first) parts.push(plain ? `1지망 ${nameOf(v.first)}` : `1지망 ${nm(v.first)}`);
   if (v.second) parts.push(plain ? `2지망 ${nameOf(v.second)}` : `2지망 ${nm(v.second)}`);
@@ -2019,7 +2042,8 @@ function pendingListText() {
     .map((a) => {
       const side = a.side === 'w' ? 'w' : 'm';
       const band = a.ageBand || ageBandOfYear(a.year);
-      return `${sideLabel(side)} · ${a.nick || a.handle || '이름 없음'}${a.handle ? ' (@' + a.handle + ')' : ''} · ${ageLabelForBand(band)}${a.region ? ' · ' + a.region : ''}${a.intro ? ' — ' + a.intro : ''}`;
+      const team = teamInfoOf(a.team);
+      return `${sideLabel(side)} · ${a.nick || a.handle || '이름 없음'}${a.handle ? ' (@' + a.handle + ')' : ''} · ${ageLabelForBand(band)}${team ? ' · ⚾ ' + team.label : ''}${a.region ? ' · ' + a.region : ''}${a.intro ? ' — ' + a.intro : ''}`;
     })
     .join('\n');
 }
@@ -2038,7 +2062,7 @@ function applyCard(a) {
     <div class="app-head">
       <span class="badge age ${bandCls} num">${esc(bandKey)}</span>
       <div class="app-main">
-        <b><span class="badge age ${bandCls} sm"><i class="age-dot"></i>${esc(who)}</span> <small>${sideLabel(side)} · ${esc(bandLabel)}${a.year ? ` · ${esc(String(a.year).slice(2))}년생` : ''}</small></b>
+        <b><span class="badge age ${bandCls} sm"><i class="age-dot"></i>${esc(who)}</span>${teamInfoOf(a.team) ? teamBadgeHtml(a.team) : ''} <small>${sideLabel(side)} · ${esc(bandLabel)}${a.year ? ` · ${esc(String(a.year).slice(2))}년생` : ''}</small></b>
         <span class="handle">${a.handle ? '@' + esc(a.handle) : '<span class="missing">아이디 없음</span>'}${a.region ? ` · ${esc(a.region)}` : ''}</span>
       </div>
       <span class="app-when">${agoLabel(a.at)}</span>
@@ -2047,7 +2071,7 @@ function applyCard(a) {
     ${
       a.assigned
         ? `<div class="apply-assigned">
-            <div class="apply-assigned-info">✅ ${assigned ? `${esc(nameOf(assigned.id))} · PIN ${esc(assigned.pin)}` : '배정됨'}</div>
+            <div class="apply-assigned-info">✅ ${assigned ? `${esc(nameOf(assigned.id))}${teamOf(assigned.id) ? ` ${teamBadgeHtml(teamOf(assigned.id))}` : ''} · PIN ${esc(assigned.pin)}` : '배정됨'}</div>
             ${assigned
               ? `<div class="app-btns">
                   <button class="mini-btn primary" data-act="copy-dm" data-id="${assigned.id}">초대 DM 문구</button>
@@ -2133,6 +2157,7 @@ async function assignApplication(appId) {
       side,
       num,
       nick,
+      team: normalizeTeam(app.team),
       ageBand,
       year,
       intro: String(app.intro || '').trim().slice(0, 60),
@@ -2304,7 +2329,7 @@ function chatScreen() {
         ${
           isHostThread
             ? S.me.role === 'host'
-              ? `${esc(nameOf(c.pid))}님과의 1:1 대화예요. 다른 참가자에게는 보이지 않아요.`
+              ? `${esc(nameOf(c.pid))}${teamChipOf(c.pid)}님과의 1:1 대화예요. 다른 참가자에게는 보이지 않아요.`
               : '🎤 사회자와의 1:1 대화예요. 다른 참가자에게는 보이지 않아요.'
             : '💘 매칭된 두 사람만 볼 수 있는 비밀방이에요.'
         }
@@ -2530,6 +2555,11 @@ function handleAction(act, el, e) {
     case 'join-age':
       S.entry.form.ageBand = el.dataset.band;
       S.entry.form.year = '';
+      S.entry.error = '';
+      render();
+      break;
+    case 'join-team':
+      S.entry.form.team = normalizeTeam(el.dataset.team);
       S.entry.error = '';
       render();
       break;
@@ -2827,12 +2857,13 @@ function closeChat() {
 
 /* ---------------- 입장 처리 ---------------- */
 
-function validateJoin({ nick, ageBand, pin }) {
+function validateJoin({ nick, team, ageBand, pin }) {
   if (!nick) return '닉네임을 입력해 주세요';
   if (nick.length > 10) return '닉네임은 10자까지 쓸 수 있어요';
   const low = nick.toLowerCase();
   if (low === 'host' || nick === '사회자' || /^사회자\b/.test(nick)) return '사회자는 쓸 수 없는 닉네임이에요';
   if (nicknameTaken(nick)) return '이미 쓰고 있는 닉네임이에요. 다른 닉네임으로 해 주세요';
+  if (!teamInfoOf(team)) return '응원 구단을 골라 주세요 (KBO 10개 구단 · 야구 안 봄/기타)';
   if (!AGE_BANDS.some((b) => b.key === ageBand)) return '나이대를 골라 주세요 (20대 / 30대 / 40대 / 50대+)';
   if (!/^\d{4}$/.test(pin)) return '재입장 PIN은 숫자 4자리로 정해 주세요';
   return '';
@@ -2860,7 +2891,8 @@ async function submitJoin() {
   let ageBand = f.ageBand;
   if (!AGE_BANDS.some((b) => b.key === ageBand) && year) ageBand = ageBandOfYear(year);
 
-  const err = validateJoin({ nick, ageBand, pin });
+  const team = normalizeTeam(f.team);
+  const err = validateJoin({ nick, team, ageBand, pin });
   if (err) {
     S.entry.error = err;
     render();
@@ -2878,6 +2910,7 @@ async function submitJoin() {
       side,
       num,
       nick,
+      team,
       ageBand,
       year: year ? Number(year) : null,
       intro,
