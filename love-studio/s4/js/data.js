@@ -281,12 +281,12 @@ export function ageInkOf(id) {
 
 /* ---------------- 성별 컬러 ----------------
    남자 = 하늘색 · 여자 = 핑크색 (나이대와 무관)
-   성별을 모르는 구경꾼·옛 신청서는 무난한 중립색(sex-none) */
+   성별을 모르는 응원단·옛 신청서는 무난한 중립색(sex-none) */
 
 export const SEX_COLORS = {
   m: { cls: 'sex-m', color: '#5cc8ff', ink: '#0676ad', label: '남자' },
   w: { cls: 'sex-w', color: '#ff6fa9', ink: '#cf1c6f', label: '여자' },
-  none: { cls: 'sex-none', color: '#b9ab9c', ink: '#6b5a50', label: '구경꾼' },
+  none: { cls: 'sex-none', color: '#b9ab9c', ink: '#6b5a50', label: '응원단' },
 };
 
 export function sexInfoOf(side) {
@@ -362,8 +362,8 @@ export function applyInviteText() {
   return `💘 사랑의 스튜디오 4기\n관심 있으면 아래 신청서 한 장만 써 주세요! 나이 제한 없어요 🙂\n${applyUrl()}\n\n신청서를 보내면 사회자가 확인 후 수락해요 · 수락되면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요`;
 }
 
-/* ---------------- 구경꾼(방청객) 창 ----------------
-   구경꾼은 studio_s4/audience/chat 에서만 이야기합니다.
+/* ---------------- 응원단(방청객) 창 ----------------
+   응원단은 studio_s4/audience/chat 에서만 이야기합니다.
    본채팅방(lounge)·투표(votes)·명단(participants)은 읽기만 해요. */
 
 export function watchUrl() {
@@ -371,10 +371,10 @@ export function watchUrl() {
 }
 
 export function watchInviteText() {
-  return `🍿 사랑의 스튜디오 4기 구경꾼 창\n본채팅방은 읽기만, 구경꾼끼리 따로 수다 떨 수 있어요!\n스레드 아이디는 본인 확인용(비공개) · 채팅방엔 원하는 새 닉네임만 보여요\n${watchUrl()}`;
+  return `🍿 사랑의 스튜디오 4기 응원단 창\n본채팅방은 읽기만, 응원단끼리 따로 수다 떨 수 있어요!\n스레드 아이디는 본인 확인용(비공개) · 채팅방엔 원하는 새 닉네임만 보여요\n${watchUrl()}`;
 }
 
-/** 방청(구경꾼) 신청서 링크 — /love-studio/s4/watch-apply/ */
+/** 방청(응원단) 신청서 링크 — /love-studio/s4/watch-apply/ */
 export function watchApplyUrl() {
   return `${pageBaseUrl()}watch-apply/`;
 }

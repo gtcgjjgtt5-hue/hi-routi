@@ -17,7 +17,7 @@
      공개 저장소(data.js 등)에는 넣지 않습니다.
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=7';
+import { createStore } from '../js/store.js?v=8';
 import {
   AGE_BANDS,
   TEAMS,
@@ -27,7 +27,7 @@ import {
   teamInfoOf,
   normalizeTeam,
   teamBadgeHtml,
-} from '../js/data.js?v=8';
+} from '../js/data.js?v=9';
 
 const APPLY_PATH = 'applications'; // store.js ROOT(studio_s4) 아래 경로
 const PENDING_MSG = '신청서가 접수됐어요! 사회자가 확인 후 수락하면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요.';

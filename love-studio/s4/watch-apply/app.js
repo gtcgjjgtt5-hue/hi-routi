@@ -1,19 +1,19 @@
 /* ============================================================
-   사랑의 스튜디오 4기 — 방청(구경꾼) 신청 페이지
+   사랑의 스튜디오 4기 — 방청(응원단) 신청 페이지
    ------------------------------------------------------------
    · 저장: Firebase RTDB studio_s4/audience_applications/{id}
-     (참가자 신청서 studio_s4/applications, 구경꾼 대화
+     (참가자 신청서 studio_s4/applications, 응원단 대화
       studio_s4/audience/chat 과 완전히 분리)
    · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
    · 스레드 아이디(handle, 필수 · @ 없이 · 본인 확인용 비공개 저장)
      + 성별(side: m/w, 필수) + 채팅방 표시용 새 닉네임(nick, 선택 · 비우면 방청남 N/방청여 N)
      + 나이대(선택) + 한 줄 응원·관전 각오(선택)
-   · 스레드 아이디는 사회자 확인용으로만 저장되고 구경꾼 채팅 화면에는 절대 공개되지 않아요.
+   · 스레드 아이디는 사회자 확인용으로만 저장되고 응원단 채팅 화면에는 절대 공개되지 않아요.
    · 비계정·닉네임만 적는 신청은 받지 않아요 (스레드 아이디 검증)
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=7';
-import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=8';
+import { createStore } from '../js/store.js?v=8';
+import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=9';
 
 const APPLY_PATH = 'audience_applications'; // store.js ROOT(studio_s4) 아래 경로
 
@@ -156,7 +156,7 @@ function renderForm() {
         <label for="f-nick">채팅방에 보일 새 닉네임 <span class="opt-inline">선택</span></label>
         <input class="apply-input" id="f-nick" name="nick" type="text" maxlength="10" autocomplete="off"
           placeholder="예: 옆집야구팬 (비우면 방청남 1 / 방청여 1)">
-        <div class="field-msg" id="msg-nick">이 닉네임만 구경꾼 창에 보여요 · 스레드 아이디는 아무에게도 보이지 않아요</div>
+        <div class="field-msg" id="msg-nick">이 닉네임만 응원단 창에 보여요 · 스레드 아이디는 아무에게도 보이지 않아요</div>
       </div>
 
       <div class="field watch-age-row">
@@ -179,7 +179,7 @@ function renderForm() {
 
     <div class="apply-actions">
       <button class="apply-submit" id="watchApplySubmit" type="submit">🍿 방청 신청서 보내기</button>
-      <p class="apply-notice">보내고 나면 구경꾼 창으로 바로 입장할 수 있어요</p>
+      <p class="apply-notice">보내고 나면 응원단 창으로 바로 입장할 수 있어요</p>
     </div>
   </form>`;
 
@@ -208,7 +208,7 @@ function bindForm() {
   if (nick) {
     nick.addEventListener('input', (e) => {
       e.target.classList.remove('invalid');
-      setMsg('nick', '이 닉네임만 구경꾼 창에 보여요 · 스레드 아이디는 아무에게도 보이지 않아요');
+      setMsg('nick', '이 닉네임만 응원단 창에 보여요 · 스레드 아이디는 아무에게도 보이지 않아요');
     });
   }
   form.querySelectorAll('input[name="ageBand"]').forEach((el) => {
@@ -366,7 +366,7 @@ function renderDone(rec) {
   <section class="apply-done">
     <div class="done-mark">🍿</div>
     <h2>방청 신청 완료!</h2>
-    <p class="done-msg">${rec.updated ? '이미 신청한 스레드 아이디라 <b>내용을 새로 저장했어요</b>' : '방청 신청서가 잘 접수됐어요'}<br>이제 <b>구경꾼 창</b>으로 바로 들어가서 구경할 수 있어요</p>
+    <p class="done-msg">${rec.updated ? '이미 신청한 스레드 아이디라 <b>내용을 새로 저장했어요</b>' : '방청 신청서가 잘 접수됐어요'}<br>이제 <b>응원단 창</b>으로 바로 들어가서 함께 응원할 수 있어요</p>
 
     <div class="done-badge-row">
       <span class="badge ${side} sm">${esc(sideLabel)}</span>
@@ -376,7 +376,7 @@ function renderDone(rec) {
 
     <div class="anon-notice done-anon" role="note">
       <b>🕶 채팅방에는 이 닉네임만 보여요</b>
-      <p>구경꾼 창에 보이는 이름은 <b>${esc(rec.nick || '')}</b> · 스레드 아이디 <b>@${esc(handle)}</b>는 본인 확인용으로만 저장되고 채팅방엔 절대 공개되지 않아요</p>
+      <p>응원단 창에 보이는 이름은 <b>${esc(rec.nick || '')}</b> · 스레드 아이디 <b>@${esc(handle)}</b>는 본인 확인용으로만 저장되고 채팅방엔 절대 공개되지 않아요</p>
     </div>
 
     <div class="done-summary">
@@ -390,22 +390,22 @@ function renderDone(rec) {
 
     <div class="done-steps">
       <div class="done-step on"><b>1</b><span>방청 신청서 접수 완료</span></div>
-      <div class="done-step"><b>2</b><span>구경꾼 창에서 방청객끼리 수다<br><small>본채팅방은 읽기 전용 · 글쓰기·투표는 참가자만</small></span></div>
+      <div class="done-step"><b>2</b><span>응원단 창에서 방청객끼리 수다<br><small>본채팅방은 읽기 전용 · 글쓰기·투표는 참가자만</small></span></div>
       <div class="done-step"><b>3</b><span>새 닉네임으로 PIN 없이 바로 입장<br><small>스레드 아이디는 채팅방에 절대 표시되지 않아요</small></span></div>
     </div>
 
     <div class="watch-guide">
-      <p><b>본채팅방은 읽기만</b> 해요 — 참가자들의 대화를 실시간으로 구경하고, 사랑의 작대기 투표에는 참여하지 않아요.</p>
-      <p><b>🍿 구경꾼 창</b>에서 방청객끼리 자유롭게 수다 떨 수 있어요. (20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드 · 비공개)</p>
-      <p>컴퓨터 넓은 화면에서는 <b>본채팅방과 구경꾼 창이 나란히</b>, 휴대폰에서는 위쪽 탭으로 오가며 볼 수 있어요.</p>
+      <p><b>본채팅방은 읽기만</b> 해요 — 참가자들의 대화를 실시간으로 지켜보고, 사랑의 작대기 투표에는 참여하지 않아요.</p>
+      <p><b>🍿 응원단 창</b>에서 방청객끼리 자유롭게 수다 떨 수 있어요. (20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드 · 비공개)</p>
+      <p>컴퓨터 넓은 화면에서는 <b>본채팅방과 응원단 창이 나란히</b>, 휴대폰에서는 위쪽 탭으로 오가며 볼 수 있어요.</p>
     </div>
 
     <div class="watch-link-row">
-      <a class="btn primary" href="../?live=1&watch=1">🍿 지금 구경꾼으로 입장</a>
+      <a class="btn primary" href="../?live=1&watch=1">🍿 지금 응원단으로 입장</a>
       <a class="btn ghost" href="../">💘 사랑의 스튜디오 4기 보러 가기</a>
     </div>
     <code class="watch-link-code">${esc(`${location.origin}${location.pathname.replace(/watch-apply\/index\.html?$|watch-apply\/?$/, '')}?live=1&watch=1`)}</code>
 
-    <p class="done-foot">구경꾼은 원하는 닉네임만 정하면 PIN 없이 바로 입장돼요<br>내용을 고치고 싶으면 같은 스레드 아이디로 다시 보내 주세요</p>
+    <p class="done-foot">응원단은 원하는 닉네임만 정하면 PIN 없이 바로 입장돼요<br>내용을 고치고 싶으면 같은 스레드 아이디로 다시 보내 주세요</p>
   </section>`;
 }

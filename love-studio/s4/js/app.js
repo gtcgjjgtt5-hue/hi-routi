@@ -8,7 +8,7 @@
      사회자가 [✅ 수락 (번호 발급)]을 눌렀을 때 다음 번호(남자 N호, 여자 1호…)
      + 4자리 PIN + 개인 초대 링크가 만들어져요
    · 채팅 닉네임·배지 색은 성별로 표시
-       남자 하늘 · 여자 핑크 (성별 모르는 구경꾼·옛 신청서는 중립색)
+       남자 하늘 · 여자 핑크 (성별 모르는 응원단·옛 신청서는 중립색)
    · Firebase 경로는 studio_s4/ 만 사용 (1기·2기와 완전 분리)
    ============================================================ */
 
@@ -65,8 +65,8 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=8';
-import { createStore, demoTemplate } from './store.js?v=7';
+} from './data.js?v=9';
+import { createStore, demoTemplate } from './store.js?v=8';
 import {
   computeMatches,
   tallyVotes,
@@ -75,7 +75,7 @@ import {
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=6';
+} from './matching.js?v=7';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -201,14 +201,14 @@ const S = {
   chat: null,
   entry: freshEntry(),
   drafts: { lounge: '', chat: '', ann: '', watch: '' },
-  watchTab: 'lounge', // 구경꾼 모바일 전환 탭 (lounge | audience)
+  watchTab: 'lounge', // 응원단 모바일 전환 탭 (lounge | audience)
   watchNear: { lounge: true, audience: true },
   pendingImg: null, // 사회자가 라운지에 붙일 사진(압축된 Data URL) — 전송 전 미리보기용
   replyTo: null, // 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
   scrollTo: null,
   nearBottom: true,
   loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 200건, 더 보기마다 +200)
-  audLimit: PAGE_SIZE, // 구경꾼 대화 표시 한도 (처음 200건, 더 보기마다 +200)
+  audLimit: PAGE_SIZE, // 응원단 대화 표시 한도 (처음 200건, 더 보기마다 +200)
   anchor: null, // '더 보기' 클릭 때 보고 있던 위치를 유지하기 위한 스크롤 앵커
   subs: [],
   participantsSub: null,
@@ -300,7 +300,7 @@ async function boot() {
     return;
   }
 
-  // 구경꾼(방청객) 전용 링크: ?live=1&watch=1 또는 ?watch=1
+  // 응원단(방청객) 전용 링크: ?live=1&watch=1 또는 ?watch=1
   // 닉네임만 있으면 PIN·신청서 없이 바로 들어와요 (이 기기에 기억)
   if (params.has('watch')) {
     const prof = loadWatchProfile();
@@ -397,7 +397,7 @@ function clearMe() {
   } catch (_) {}
 }
 
-/* 구경꾼 프로필은 참가자 저장소(ls.s4.me)와 따로, 이 기기에만 기억해요 */
+/* 응원단 프로필은 참가자 저장소(ls.s4.me)와 따로, 이 기기에만 기억해요 */
 function loadWatchProfile() {
   try {
     const raw = localStorage.getItem('ls.s4.watch');
@@ -422,7 +422,7 @@ function makeAid() {
 }
 
 function login(me, opts = {}) {
-  // 구경꾼은 참가자/사회자 세션(ls.s4.me)과 따로 움직입니다
+  // 응원단은 참가자/사회자 세션(ls.s4.me)과 따로 움직입니다
   if (me && me.role === 'audience') {
     S.me = me;
     S.joinedAt = Date.now();
@@ -580,7 +580,7 @@ function unsubAll() {
 }
 
 /* 내가 속한 매칭방만 따로 구독해서 안 읽은 메시지를 셉니다
-   (남의 방·사회자·구경꾼은 구독하지 않아 비밀 대화를 보지 않아요) */
+   (남의 방·사회자·응원단은 구독하지 않아 비밀 대화를 보지 않아요) */
 let myRoomSubs = {};
 
 function unsubMyRoomSubs() {
@@ -645,7 +645,7 @@ function subscribeFor(me) {
   );
 
   if (me.role === 'audience') {
-    // 구경꾼은 본채팅방·공지·구경꾼 창만 읽어요 (투표·1:1·매칭방은 구독하지 않음)
+    // 응원단은 본채팅방·공지·응원단 창만 읽어요 (투표·1:1·매칭방은 구독하지 않음)
     sub('audience/chat', (v) => {
       S.data.audienceChat = v || {};
     });
@@ -671,7 +671,7 @@ function subscribeFor(me) {
     sub('applications', (v) => {
       S.data.applications = v || {};
     });
-    // 구경꾼 창 (studio_s4/audience/chat) — 본채팅방과 완전히 분리
+    // 응원단 창 (studio_s4/audience/chat) — 본채팅방과 완전히 분리
     sub('audience/chat', (v) => {
       S.data.audienceChat = v || {};
     });
@@ -754,7 +754,7 @@ function viewKey() {
 function isPatchableView() {
   if (!S.me) return false;
   if (S.chat) return true; // 1:1 채팅방(사회자·매칭방)
-  if (S.me.role === 'audience') return true; // 구경꾼 창
+  if (S.me.role === 'audience') return true; // 응원단 창
   if (S.me.role === 'host') return S.hostTab === 'lounge' || S.hostTab === 'watch' || S.hostTab === 'ann';
   return S.tab === 'lounge';
 }
@@ -832,7 +832,7 @@ function patchScreen() {
   syncDrafts();
 
   if (S.me && S.me.role === 'audience') {
-    // 구경꾼 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
+    // 응원단 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
     stickWatchPanes();
   } else if (scrollEl) {
     if (S.scrollTo === 'bottom' || stick) scrollEl.scrollTop = scrollEl.scrollHeight;
@@ -894,7 +894,7 @@ function render(opts = {}) {
   growChatInput(document.getElementById('watchInput'));
 
   if (S.me.role === 'audience') {
-    // 구경꾼 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
+    // 응원단 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
     stickWatchPanes();
     S.scrollTo = null;
   } else {
@@ -957,13 +957,13 @@ function nameAge(pid, text) {
   return `<span class="name-age ${cls}">${esc(text)}</span>`;
 }
 
-/** 라운지·채팅 상단 성별 컬러 범례 (남자 하늘 · 여자 핑크 · 구경꾼은 중립색) */
+/** 라운지·채팅 상단 성별 컬러 범례 (남자 하늘 · 여자 핑크 · 응원단은 중립색) */
 function genderLegend(cls = '', withNeutral = false) {
   return `<div class="age-legend ${cls}" role="note" aria-label="성별 색상 안내">
     <span class="al-title">성별</span>
     <span class="badge age sex-m sm"><i class="age-dot"></i>남자</span>
     <span class="badge age sex-w sm"><i class="age-dot"></i>여자</span>
-    ${withNeutral ? '<span class="badge age sex-none sm"><i class="age-dot"></i>구경꾼</span>' : ''}
+    ${withNeutral ? '<span class="badge age sex-none sm"><i class="age-dot"></i>응원단</span>' : ''}
     <span class="al-note">닉네임 색으로 성별을 알아봐요 · 남자 하늘 · 여자 핑크</span>
   </div>`;
 }
@@ -997,7 +997,7 @@ function startScreen(modeBadge) {
     </div>
     <div class="entry-card ticket">
       <button class="btn primary block" data-act="entry-go-recover">🎟 승인 코드 · 번호 + PIN으로 입장</button>
-      <button class="btn ghost block" data-act="entry-go-watch">🍿 구경꾼으로 입장</button>
+      <button class="btn ghost block" data-act="entry-go-watch">🍿 응원단으로 입장</button>
       <button class="btn ghost block" data-act="entry-go-host">🎤 사회자로 입장</button>
     </div>
     <p class="entry-foot">${modeBadge} <span>${
@@ -1063,7 +1063,7 @@ function watchJoinScreen(modeBadge) {
   return `<div class="entry">
     <div class="entry-bar">
       <button class="icon-btn" data-act="entry-back" aria-label="뒤로">←</button>
-      <h2>🍿 구경꾼 입장</h2>
+      <h2>🍿 응원단 입장</h2>
       <span class="spacer"></span>
     </div>
     <div class="anon-notice entry-anon" role="note">
@@ -1099,10 +1099,10 @@ function watchJoinScreen(modeBadge) {
         </div>
       </div>
       ${S.entry.error ? `<p class="pin-error">${esc(S.entry.error)}</p>` : ''}
-      <button class="btn primary block" type="submit">🍿 구경 시작하기</button>
+      <button class="btn primary block" type="submit">🍿 응원단으로 입장</button>
     </form>
     <a class="link-btn" href="watch-apply/">📝 방청 신청서 쓰러 가기</a>
-    <p class="entry-foot">${modeBadge} <span>구경꾼은 본채팅방에 글을 쓰거나 사랑의 작대기 투표를 할 수 없어요</span></p>
+    <p class="entry-foot">${modeBadge} <span>응원단은 본채팅방에 글을 쓰거나 사랑의 작대기 투표를 할 수 없어요</span></p>
   </div>`;
 }
 
@@ -1194,7 +1194,7 @@ function tabbar() {
     ? [
         ['control', '🎬', '진행'],
         ['lounge', '💬', '라운지'],
-        ['watch', '🍿', '구경꾼'],
+        ['watch', '🍿', '응원단'],
         ['roster', '🧑‍🤝‍🧑', '명단'],
         ['apply', '📝', '신청서'],
         ['vote', '💘', '투표'],
@@ -1340,14 +1340,14 @@ function markRoomRead(roomId) {
   saveRoomRead();
 }
 
-/* ---------------- 구경꾼(방청객) 창 ----------------
-   구경꾼 대화는 studio_s4/audience/chat 에만 저장합니다.
+/* ---------------- 응원단(방청객) 창 ----------------
+   응원단 대화는 studio_s4/audience/chat 에만 저장합니다.
    본채팅방(lounge)·투표(votes)·명단(participants)과 완전히 분리돼 있고,
-   구경꾼은 본채팅방에 글을 쓰거나 투표할 수 없어요(읽기 전용).
-   · 데스크톱(넓은 화면) : 왼쪽 본채팅방(읽기) | 오른쪽 🍿 구경꾼 창(채팅) 2단
-   · 모바일(좁은 화면) : 위쪽 탭(본채팅방 | 🍿 구경꾼 창)으로 전환 */
+   응원단은 본채팅방에 글을 쓰거나 투표할 수 없어요(읽기 전용).
+   · 데스크톱(넓은 화면) : 왼쪽 본채팅방(읽기) | 오른쪽 🍿 응원단 창(채팅) 2단
+   · 모바일(좁은 화면) : 위쪽 탭(본채팅방 | 🍿 응원단 창)으로 전환 */
 
-/** 구경꾼 대화 전체 (시간순) */
+/** 응원단 대화 전체 (시간순) */
 function audienceChatAll() {
   return Object.entries(S.data.audienceChat || {})
     .map(([id, m]) => ({ ...m, id }))
@@ -1359,14 +1359,14 @@ function sortedAudienceChat() {
   return pagedMessages(audienceChatAll(), S.audLimit).msgs;
 }
 
-/** 구경꾼 색 — 성별(side)이 있으면 같은 규칙(남 하늘·여 핑크), 없으면 중립색 */
+/** 응원단 색 — 성별(side)이 있으면 같은 규칙(남 하늘·여 핑크), 없으면 중립색 */
 function audienceSexClass(side) {
   return sexClassFor(side === 'm' || side === 'w' ? side : '');
 }
 
 function audienceBadge(m, extra = 'sm') {
   if (m.from === 'host') return `<span class="badge host ${extra}">🎤 사회자</span>`;
-  return `<span class="badge age ${audienceSexClass(m.side)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '구경꾼')}</span>`;
+  return `<span class="badge age ${audienceSexClass(m.side)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '응원단')}</span>`;
 }
 
 function audienceSelfBadge() {
@@ -1407,19 +1407,19 @@ function audienceScreen() {
   return `
     <header class="topbar">
       <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
-      <span class="watch-me">${audienceSelfBadge()}<span class="watch-tag">🍿 구경꾼</span><button class="icon-btn sm" data-act="logout" aria-label="구경꾼 나가기">✕</button></span>
+      <span class="watch-me">${audienceSelfBadge()}<span class="watch-tag">🍿 응원단</span><button class="icon-btn sm" data-act="logout" aria-label="응원단 나가기">✕</button></span>
     </header>
     <div class="stage" data-live="stage">${stageHTML()}</div>
-    <div class="watch-tabs" role="tablist" aria-label="구경꾼 화면 전환">
+    <div class="watch-tabs" role="tablist" aria-label="응원단 화면 전환">
       <button class="watch-tab ${S.watchTab === 'lounge' ? 'on' : ''}" data-act="watch-tab" data-tab="lounge" role="tab">📺 본채팅방 <small>읽기 전용</small></button>
-      <button class="watch-tab ${S.watchTab === 'audience' ? 'on' : ''}" data-act="watch-tab" data-tab="audience" role="tab">🍿 구경꾼 창</button>
+      <button class="watch-tab ${S.watchTab === 'audience' ? 'on' : ''}" data-act="watch-tab" data-tab="audience" role="tab">🍿 응원단 창</button>
     </div>
     <main class="scroll watch-scroll" id="scroll">
       <div class="watch-cols">
         <section class="watch-pane pane-lounge ${S.watchTab === 'lounge' ? 'active' : ''}" aria-label="본채팅방 읽기 전용">
           <div class="pane-head">
             <div class="section-head"><h2>전체 라운지</h2><span class="muted" data-live="watch-online">${onlineCount()}/${ROSTER.length} 접속</span></div>
-            <p class="pane-note">👀 구경꾼은 읽기만 해요 · 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
+            <p class="pane-note">👀 응원단은 읽기만 해요 · 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
             ${genderLegend()}
           </div>
           <div class="pane-msgs" data-pane-msgs="lounge" data-live="aud-lounge-msgs">
@@ -1428,17 +1428,17 @@ function audienceScreen() {
             ${msgs.length ? msgs.map((m) => msgBubble(m)).join('') : emptyState('아직 인사가 없어요', '참가자들이 인사를 남기면 여기에 바로 보여요')}
           </div>
         </section>
-        <section class="watch-pane pane-audience ${S.watchTab === 'audience' ? 'active' : ''}" aria-label="구경꾼 창">
+        <section class="watch-pane pane-audience ${S.watchTab === 'audience' ? 'active' : ''}" aria-label="응원단 창">
           <div class="pane-head">
-            <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted" data-live="watch-aud-count">${audMsgs.length}개</span></div>
-            <p class="pane-note">구경꾼끼리 편하게 수다 떠는 곳 · 스레드 아이디는 공개되지 않고 <b>닉네임만</b> 보여요</p>
+            <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted" data-live="watch-aud-count">${audMsgs.length}개</span></div>
+            <p class="pane-note">응원단끼리 편하게 수다 떠는 곳 · 스레드 아이디는 공개되지 않고 <b>닉네임만</b> 보여요</p>
             ${genderLegend('', true)}
           </div>
           <div class="pane-msgs" data-pane-msgs="audience" data-live="aud-pane-msgs">
             ${loadMoreButton(aud.remain, 'audience')}
-            ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}
+            ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}
           </div>
-          ${audienceComposer('구경꾼 창에 한마디 남겨 보세요')}
+          ${audienceComposer('응원단 창에 한마디 남겨 보세요')}
         </section>
       </div>
     </main>
@@ -1480,12 +1480,12 @@ function hostWatchView() {
   const apps = sortedAudienceApps();
   return `<section class="pad">
     <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted" data-live="watch-app-count">${apps.length}명 접수</span></div>
-    <p class="section-note">방청 신청서는 <code>studio_s4/audience_applications</code> 로 따로 들어와요. 구경꾼 창은 <b>닉네임만 정하면 PIN 없이 바로 입장</b>이라, 신청서를 낸 분에게 구경꾼 링크를 보내 주면 돼요.</p>
+    <p class="section-note">방청 신청서는 <code>studio_s4/audience_applications</code> 로 따로 들어와요. 응원단 창은 <b>닉네임만 정하면 PIN 없이 바로 입장</b>이라, 신청서를 낸 분에게 응원단 링크를 보내 주면 돼요.</p>
     <div class="roster-tools">
       <button class="btn small primary" data-act="copy-watch-apply-url">📝 방청 신청서 링크 복사</button>
       <button class="btn small ghost" data-act="copy-watch-apply-text">📋 방청 안내 문구 복사</button>
-      <button class="btn small ghost" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
-      <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내 문구</button>
+      <button class="btn small ghost" data-act="copy-watch-url">🍿 응원단 링크 복사</button>
+      <button class="btn small ghost" data-act="copy-watch-text">📋 응원단 안내 문구</button>
     </div>
     <div class="card watch-apps" data-live="watch-apps">
       ${
@@ -1496,20 +1496,20 @@ function hostWatchView() {
     </div>
   </section>
   <section class="pad watch-chat-head">
-    <div class="section-head"><h2>🍿 구경꾼 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 구경꾼 전용</span></div>
-    <p class="section-note">구경꾼들은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 구경꾼 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
+    <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 응원단 전용</span></div>
+    <p class="section-note">응원단은 <b>본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 응원단 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
     ${genderLegend('', true)}
     <div class="quick-row">
-      ${['🍿 구경꾼 여러분 환영합니다! 편하게 구경해 주세요', '곧 결과 발표! 구경꾼 여러분도 두근두근 ✨']
+      ${['🍿 응원단 여러분 환영합니다! 편하게 응원해 주세요', '곧 결과 발표! 응원단 여러분도 두근두근 ✨']
         .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
         .join('')}
     </div>
   </section>
   <section class="msgs" data-live="host-watch-msgs">
     ${loadMoreButton(watch.remain, 'audience')}
-    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 구경꾼 대화가 없어요', '구경꾼 링크를 공유하면 여기에 바로 보여요')}
+    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}
   </section>
-  ${audienceComposer('사회자로 구경꾼 창에 말 걸기')}`;
+  ${audienceComposer('사회자로 응원단 창에 말 걸기')}`;
 }
 
 /* ---------------- 참가자 화면 ---------------- */
@@ -2026,8 +2026,8 @@ function controlView() {
         <button class="btn small ghost" data-act="copy-live-text">📋 안내 문구 복사</button>
       </div>
       <div class="btn-row" style="margin-top:6px">
-        <button class="btn small primary" data-act="copy-watch-url">🍿 구경꾼 링크 복사</button>
-        <button class="btn small ghost" data-act="copy-watch-text">📋 구경꾼 안내</button>
+        <button class="btn small primary" data-act="copy-watch-url">🍿 응원단 링크 복사</button>
+        <button class="btn small ghost" data-act="copy-watch-text">📋 응원단 안내</button>
       </div>
       <div class="btn-row" style="margin-top:6px">
         <button class="btn small ghost" data-act="copy-watch-apply-url">📝 방청 신청서 링크 복사</button>
@@ -2288,7 +2288,7 @@ function hostApplyView() {
       ${filterBtn('assigned', `✅ 수락됨 ${c.assigned}`)}
       ${filterBtn('rejected', `🚫 보류/제외 ${c.rejected}`)}
     </div>
-    <button class="btn small ghost block" data-act="host-tab" data-tab="watch" style="margin-bottom:10px">🍿 방청 신청서 ${sortedAudienceApps().length}명 접수 · 구경꾼 탭에서 보기</button>
+    <button class="btn small ghost block" data-act="host-tab" data-tab="watch" style="margin-bottom:10px">🍿 방청 신청서 ${sortedAudienceApps().length}명 접수 · 응원단 탭에서 보기</button>
     ${apps.length ? apps.map((a) => applyCard(a)).join('') : emptyState('신청서가 없어요', filter === 'all' ? '신청서 링크를 공유하면 접수되는 대로 여기에 바로 보여요' : '이 상태의 신청서가 없어요')}
     <p class="section-note center">번호 미리보기 · 다음 남자 ${nextNumOf('m')}호 · 다음 여자 ${nextNumOf('w')}호</p>
   </section>`;
@@ -2741,7 +2741,7 @@ function wireEvents() {
       if (el.id === 'scroll') {
         S.nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
       } else if (el.dataset && el.dataset.paneMsgs) {
-        // 구경꾼 2단 화면: 각 창이 바닥을 보고 있을 때만 새 메시지에 따라 내려가요
+        // 응원단 2단 화면: 각 창이 바닥을 보고 있을 때만 새 메시지에 따라 내려가요
         S.watchNear[el.dataset.paneMsgs] = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
       }
     },
@@ -2970,10 +2970,10 @@ function handleAction(act, el, e) {
       copyText(applyUrl(), '4기 신청서 링크 복사 완료');
       break;
     case 'copy-watch-url':
-      copyText(watchUrl(), '구경꾼 링크 복사 완료');
+      copyText(watchUrl(), '응원단 링크 복사 완료');
       break;
     case 'copy-watch-text':
-      copyText(watchInviteText(), '구경꾼 안내 문구 복사 완료');
+      copyText(watchInviteText(), '응원단 안내 문구 복사 완료');
       break;
     case 'copy-watch-apply-url':
       copyText(watchApplyUrl(), '방청 신청서 링크 복사 완료');
@@ -3146,7 +3146,7 @@ function isReservedWatchNick(nick) {
   return n === '사회자' || /^사회자\b/.test(n) || n.toLowerCase() === 'host';
 }
 
-/** 공개 닉네임이 비었을 때 성별에 맞춰 '방청남 N' / '방청여 N' (기존 구경꾼 대화 닉네임과 안 겹치게) */
+/** 공개 닉네임이 비었을 때 성별에 맞춰 '방청남 N' / '방청여 N' (기존 응원단 대화 닉네임과 안 겹치게) */
 function nextWatchNick(side, chat) {
   const prefix = side === 'w' ? '방청여' : '방청남';
   const used = new Set();
@@ -3219,7 +3219,7 @@ async function submitWatch() {
   const me = { role: 'audience', aid, nick, side, handle, ageBand };
   S.entry.error = '';
   login(me);
-  toast(`🍿 ${nick} 구경꾼으로 입장했어요`);
+  toast(`🍿 ${nick} 응원단으로 입장했어요`);
 }
 
 function submitRecover() {
