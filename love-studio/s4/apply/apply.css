@@ -860,10 +860,14 @@ body.apply-body {
   line-height: 1.55;
   text-align: left;
 }
-.anon-notice b {
+.anon-notice > b {
   display: block;
   font-size: 12.5px;
   margin-bottom: 2px;
+}
+.anon-notice p b {
+  display: inline;
+  font-weight: 800;
 }
 .anon-notice p {
   margin: 0;

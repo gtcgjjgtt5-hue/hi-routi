@@ -1021,7 +1021,7 @@ function joinFormScreen(modeBadge) {
       </div>
 
       <div class="jf-row">
-        <label class="jf-label" for="fNick">닉네임 <small>채팅에 이 이름으로 보여요</small></label>
+        <label class="jf-label" for="fNick">닉네임 <small>선택 · 채팅에는 남자 N호·여자 N호로만 보여요</small></label>
         <input id="fNick" class="text-input" type="text" maxlength="10" placeholder="예: 말국" autocomplete="off" value="${esc(f.nick)}">
       </div>
 
@@ -1368,7 +1368,8 @@ function roomUnreadCount(roomId) {
   const fromAll = (S.data.roomChats && S.data.roomChats[roomId]) || null;
   const live = S.chat && S.chat.kind === 'room' && S.chat.roomId === roomId ? S.data.roomChat : null;
   const msgs = live || fromAll || {};
-  const last = Number(S.roomRead[roomId]) || 0;
+  const mineRead = (S.roomRead && S.roomRead[S.me.pid]) || {};
+  const last = Number(mineRead[roomId]) || 0;
   return Object.values(msgs).filter((m) => m && m.from && m.from !== S.me.pid && (m.at || 0) > last).length;
 }
 
@@ -1396,8 +1397,9 @@ function markRoomRead(roomId) {
     if (m && (m.at || 0) > maxAt) maxAt = Number(m.at) || 0;
   });
   const stamp = Math.max(Date.now(), maxAt);
-  if (Number(S.roomRead[roomId]) === stamp) return;
-  S.roomRead[roomId] = stamp;
+  const mineRead = (S.roomRead && S.roomRead[S.me.pid]) || {};
+  if (Number(mineRead[roomId]) === stamp) return;
+  S.roomRead = { ...(S.roomRead || {}), [S.me.pid]: { ...mineRead, [roomId]: stamp } };
   saveRoomRead();
 }
 
