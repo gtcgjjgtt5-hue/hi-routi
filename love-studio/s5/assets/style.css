@@ -1664,7 +1664,7 @@ p {
   background: var(--paper);
   border: 1.5px solid var(--line);
   border-radius: var(--radius);
-  padding: 10px 6px 8px;
+  padding: 10px 4px 8px;
   box-shadow: var(--shadow);
   margin-bottom: 14px;
 }
@@ -1677,12 +1677,18 @@ p {
 .chart .node {
   cursor: pointer;
 }
-.chart .node circle:last-of-type {
+.chart .node > circle:last-of-type {
   transition: r 0.12s ease;
 }
-.chart .node.focus circle:last-of-type {
+.chart .node.focus > circle:last-of-type {
   stroke: #fff;
   stroke-width: 2.5;
+}
+.chart .rel-label text {
+  pointer-events: none;
+}
+.chart .rel-chip {
+  pointer-events: none;
 }
 .chart .arrow {
   transition: opacity 0.15s ease, stroke-width 0.15s ease;
@@ -1694,8 +1700,8 @@ p {
 .chart .arrow.dim {
   opacity: 0.08 !important;
 }
-.chart .heart text {
-  font-size: 14px;
+.chart .heart path {
+  pointer-events: none;
 }
 .chart-legend {
   display: flex;
@@ -1727,7 +1733,9 @@ p {
   text-align: center;
   font-size: 10.5px;
   color: var(--muted);
-  padding: 4px 0 2px;
+  line-height: 1.5;
+  padding: 4px 6px 2px;
+  word-break: keep-all;
 }
 
 .result-card {

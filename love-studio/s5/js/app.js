@@ -71,11 +71,12 @@ import {
   computeMatches,
   tallyVotes,
   arrowChartSVG,
+  fitChartLabels,
   normalizeVote,
   picksOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=8';
+} from './matching.js?v=9';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -3841,6 +3842,14 @@ function legacyCopy(text) {
 function bindChart() {
   const chart = $('.chart');
   if (!chart) return;
+  // 나이대·구단 칩 라벨을 실제 글자 폭에 맞춰 배치 (폰트 로딩이 늦으면 로드 뒤 한 번 더)
+  fitChartLabels(chart);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      const cur = $('.chart');
+      if (cur) fitChartLabels(cur);
+    });
+  }
   const nodes = chart.querySelectorAll('.node');
   nodes.forEach((node) => {
     node.addEventListener('click', () => {
