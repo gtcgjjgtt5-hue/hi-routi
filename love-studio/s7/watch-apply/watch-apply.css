@@ -1,0 +1,82 @@
+/* ============================================================
+   사랑의 스튜디오 7기 — 방청(응원단) 신청 페이지 추가 스타일
+   (기본 카드·입력칸·나이대 선택 스타일은 ../apply/apply.css 를 그대로 씀)
+   ============================================================ */
+
+.watch-hero {
+  background: linear-gradient(160deg, #fffdf7 0%, #eaf7ff 52%, #fdf0f5 100%);
+}
+.watch-hero .apply-hourglass {
+  animation: none;
+}
+.watch-season {
+  color: #0b6e99;
+  background: #dff4ff;
+  border-color: rgba(11, 110, 153, 0.28);
+}
+.watch-apply-body .apply-done {
+  background: linear-gradient(165deg, #fffdf7, #eaf7ff 60%, #fdf0f5);
+}
+
+/* 나이대 5개(20·30·40·50+·비공개) */
+.watch-age-row .age-choice-row {
+  grid-template-columns: repeat(5, 1fr);
+}
+
+/* 성별 선택을 안 했을 때 테두리 표시 */
+.choice-row.invalid .choice span {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(228, 56, 107, 0.1);
+}
+.age-choice.age-none input:checked + span {
+  background: linear-gradient(180deg, #f3eee6, #e7dfd3);
+  border-color: #cfc1af;
+  color: #5c4c42;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  font-weight: 700;
+}
+
+/* 완료 화면 안내 링크 상자 */
+.watch-guide {
+  margin: 12px 0 4px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  border: 1.5px solid #cfe8f5;
+  background: #f2fbff;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.watch-guide b {
+  color: #0b6e99;
+}
+.watch-guide p + p {
+  margin-top: 4px;
+}
+.watch-link-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.watch-link-row .btn {
+  width: 100%;
+}
+.watch-link-code {
+  display: block;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f1e8;
+  font-size: 10.5px;
+  color: var(--ink-2);
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+@media (max-width: 360px) {
+  .watch-age-row .age-choice-row {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
