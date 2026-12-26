@@ -1,0 +1,929 @@
+/* ============================================================
+   사랑의 스튜디오 6기 — 참가 신청 페이지
+   (기본 토큰·버튼·입력칸은 ../assets/style.css 를 그대로 씁니다)
+   ============================================================ */
+
+html,
+body.apply-body {
+  height: auto;
+  min-height: 100%;
+}
+
+.apply-body {
+  padding: 0;
+}
+
+.apply-wrap {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 14px calc(28px + env(safe-area-inset-bottom));
+}
+
+/* ---------------- 히어로 ---------------- */
+
+.apply-hero {
+  position: relative;
+  margin: 14px 0 14px;
+  padding: 18px 18px 20px;
+  border: 2px solid var(--ink);
+  border-radius: 24px;
+  background: linear-gradient(160deg, #fffdf7 0%, #fdf0f5 52%, #e9f2ff 100%);
+  box-shadow: 8px 9px 0 rgba(58, 46, 42, 0.14);
+  overflow: hidden;
+  text-align: center;
+}
+
+.apply-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(58, 46, 42, 0.05) 1px, transparent 1px);
+  background-size: 9px 9px;
+  pointer-events: none;
+}
+
+.apply-hero-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.apply-home {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.apply-season {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--pink-deep);
+  background: var(--pink-soft);
+  border: 1px solid rgba(199, 65, 111, 0.25);
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.apply-hourglass {
+  position: relative;
+  z-index: 1;
+  font-size: 40px;
+  line-height: 1;
+  animation: apply-turn 4.5s ease-in-out infinite;
+}
+
+@keyframes apply-turn {
+  0%, 70%, 100% { transform: rotate(0deg); }
+  80%, 90% { transform: rotate(180deg); }
+}
+
+.apply-hero h1 {
+  position: relative;
+  z-index: 1;
+  margin-top: 4px;
+  font-family: var(--font-display);
+  font-size: 27px;
+  font-weight: 400;
+  letter-spacing: 0.5px;
+  line-height: 1.2;
+}
+
+.apply-hero h1 span {
+  color: var(--pink-deep);
+}
+
+.apply-sub {
+  position: relative;
+  z-index: 1;
+  margin-top: 3px;
+  font-family: var(--font-display);
+  font-size: 17px;
+  letter-spacing: 1px;
+  color: var(--blue-deep);
+}
+
+.apply-sub b {
+  color: var(--pink-deep);
+}
+
+.apply-desc {
+  position: relative;
+  z-index: 1;
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* ---------------- 폼 카드 ---------------- */
+
+.apply-card {
+  background: var(--paper);
+  border: 1.5px solid var(--line);
+  border-radius: 20px;
+  padding: 15px 15px 5px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow);
+}
+
+.apply-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 13px;
+  padding-bottom: 9px;
+  border-bottom: 1.5px dashed #ecdccb;
+}
+
+.apply-card-head .num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  background: var(--pink-soft);
+  color: var(--pink-deep);
+  font-size: 11.5px;
+  font-weight: 900;
+  flex: 0 0 auto;
+}
+
+.apply-card-head h2 {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0.3px;
+}
+
+.apply-card-head .opt {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.field {
+  margin-bottom: 15px;
+}
+
+.field > label,
+.field-label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.field .req {
+  color: var(--pink-deep);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.field .hint {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.apply-input,
+.apply-select,
+.apply-textarea {
+  width: 100%;
+  background: #fffefb;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  padding: 11px 12px;
+  font-size: 15px;
+  color: var(--ink);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  appearance: none;
+}
+
+.apply-textarea {
+  min-height: 74px;
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.apply-select {
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 32px;
+}
+
+.apply-input:focus,
+.apply-select:focus,
+.apply-textarea:focus {
+  border-color: var(--pink);
+  box-shadow: 0 0 0 3px rgba(242, 114, 159, 0.13);
+}
+
+.apply-input.invalid,
+.apply-select.invalid,
+.apply-textarea.invalid {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(228, 56, 107, 0.09);
+}
+
+.field-msg {
+  min-height: 0;
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--red);
+}
+
+.field-msg.ok {
+  color: var(--blue-deep);
+}
+
+.field-msg.warn {
+  color: #b4720f;
+}
+
+/* 선택 칩 */
+
+.choice-row {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.choice-row.two > .choice {
+  flex: 1 1 calc(50% - 4px);
+}
+
+.choice-row.three > .choice {
+  flex: 1 1 calc(33.33% - 5px);
+}
+
+.choice {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+.choice span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fffefb;
+  font-size: 13px;
+  color: var(--ink-2);
+  text-align: center;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.choice input:focus-visible + span {
+  box-shadow: 0 0 0 3px rgba(242, 114, 159, 0.18);
+}
+
+.choice input:checked + span {
+  background: var(--pink-soft);
+  border-color: var(--pink);
+  color: var(--pink-deep);
+  font-weight: 700;
+}
+
+.choice input:checked + span.blue {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+  color: var(--blue-deep);
+}
+
+.choice.sm span {
+  font-size: 12px;
+  padding: 9px 4px;
+}
+
+/* 나이 미리보기 */
+
+.year-preview {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.year-preview b {
+  color: var(--blue-deep);
+}
+
+/* ---------------- 제출 ---------------- */
+
+.apply-actions {
+  margin: 10px 0 0;
+  padding: 4px 0 0;
+}
+
+.apply-submit {
+  width: 100%;
+  padding: 15px 16px;
+  border-radius: 15px;
+  border: 1.5px solid rgba(199, 65, 111, 0.35);
+  background: linear-gradient(160deg, #ff8ab2, var(--pink-2));
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  box-shadow: 0 4px 0 #c2557a;
+  transition: transform 0.06s ease, box-shadow 0.12s ease, opacity 0.12s ease;
+}
+
+.apply-submit:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #c2557a;
+}
+
+.apply-submit:disabled {
+  opacity: 0.55;
+}
+
+.apply-notice {
+  margin: 9px 2px 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-align: center;
+}
+
+.apply-error {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1.5px solid rgba(228, 56, 107, 0.3);
+  border-radius: 12px;
+  background: #fff1f5;
+  color: var(--red);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* ---------------- 완료 화면 ---------------- */
+
+.apply-done {
+  margin-top: 6px;
+  padding: 26px 18px 22px;
+  border: 2px solid var(--ink);
+  border-radius: 24px;
+  background: linear-gradient(165deg, #fffdf7, #fdf0f5 60%, #e9f2ff);
+  box-shadow: 8px 9px 0 rgba(58, 46, 42, 0.14);
+  text-align: center;
+}
+
+.apply-done .done-mark {
+  font-size: 46px;
+  line-height: 1;
+}
+
+.apply-done h2 {
+  margin-top: 8px;
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 400;
+  color: var(--pink-deep);
+}
+
+.apply-done .done-msg {
+  margin-top: 8px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+
+.apply-done .done-msg b {
+  color: var(--pink-deep);
+}
+
+.done-summary {
+  margin: 16px 0 6px;
+  padding: 13px 14px;
+  border: 1.5px dashed #e3d3c1;
+  border-radius: 15px;
+  background: rgba(255, 253, 247, 0.8);
+  text-align: left;
+}
+
+.done-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.done-row b {
+  color: var(--ink);
+  text-align: right;
+  word-break: break-all;
+}
+
+.done-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.done-actions .btn {
+  width: 100%;
+}
+
+/* 자동 배정된 번호 · PIN 티켓 */
+.done-ticket {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  margin: 16px 4px 8px;
+  padding: 14px 12px 13px;
+  border: 2px dashed #f3a9c2;
+  border-radius: 18px;
+  background: #fffdf9;
+  box-shadow: 0 4px 0 rgba(243, 169, 194, 0.35);
+}
+.done-ticket-cap {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--pink-deep);
+}
+.done-ticket-num {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 12vw, 48px);
+  font-weight: 400;
+  line-height: 1.15;
+  color: var(--ink);
+}
+.done-ticket-pin {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.done-ticket-pin b {
+  font-size: 21px;
+  letter-spacing: 0.14em;
+  color: var(--pink-deep);
+  font-variant-numeric: tabular-nums;
+}
+/* 사회자 수락 승인제 안내 (신청 폼 상단) */
+.apply-gate-note {
+  margin: 0 0 12px;
+  padding: 11px 13px;
+  border: 1.5px solid #d9c7f0;
+  border-radius: 14px;
+  background: #f7f1ff;
+  color: #4b2f78;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.apply-gate-note > b {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 13px;
+}
+.apply-gate-note p {
+  margin: 0;
+}
+.apply-gate-note p b {
+  color: #6b3fb8;
+}
+
+/* 사회자 확인 대기 상태 박스 (번호·PIN 없음) */
+.done-pending-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 16px 4px 8px;
+  padding: 14px 12px 13px;
+  border: 2px dashed #e6c36a;
+  border-radius: 18px;
+  background: #fffbef;
+  box-shadow: 0 4px 0 rgba(230, 195, 106, 0.3);
+}
+.done-pending-cap {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9c6a00;
+}
+.done-pending-box strong {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 400;
+  color: var(--ink);
+}
+.done-pending-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.done-save-note {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.done-enter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  margin-top: 14px;
+  padding: 18px 14px;
+  border: 1.5px solid rgba(199, 65, 111, 0.4);
+  border-radius: 17px;
+  background: linear-gradient(160deg, #ff8ab2, var(--pink-2));
+  color: #fff;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  box-shadow: 0 5px 0 #c2557a;
+  animation: doneEnterGlow 1.8s ease-in-out infinite;
+}
+.done-enter:active {
+  transform: translateY(2px);
+  box-shadow: 0 3px 0 #c2557a;
+}
+.done-enter-note {
+  margin-top: 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+@keyframes doneEnterGlow {
+  0%, 100% { box-shadow: 0 5px 0 #c2557a, 0 0 0 0 rgba(242, 114, 159, 0.45); }
+  50% { box-shadow: 0 5px 0 #c2557a, 0 0 0 7px rgba(242, 114, 159, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .done-enter { animation: none; }
+}
+
+.done-foot {
+  margin-top: 12px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+/* ---------------- 로딩 · 푸터 ---------------- */
+
+.apply-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 46px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.apply-loading .loading-heart {
+  font-size: 32px;
+}
+
+.apply-foot {
+  margin-top: 18px;
+  text-align: center;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.apply-foot-small {
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+@media (min-width: 540px) {
+  .apply-wrap {
+    padding-top: 6px;
+  }
+  .apply-hero {
+    padding: 22px 22px 24px;
+  }
+  .apply-hero h1 {
+    font-size: 31px;
+  }
+  .apply-actions {
+    margin-top: 12px;
+  }
+}
+
+/* ============================================================
+   6기 신청서 추가 스타일 — 나이대 컬러 선택 · 완료 화면
+   ============================================================ */
+
+.apply-age-strip {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 10px;
+}
+.apply-age-strip .badge.age.sm {
+  font-size: 10.5px;
+  padding: 2px 8px;
+}
+
+.opt-inline {
+  display: inline-block;
+  margin-left: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: #f2ece3;
+  border-radius: 999px;
+  padding: 1px 6px;
+  vertical-align: middle;
+}
+
+/* 나이대 버튼 (라디오) */
+.age-choice-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.age-choice {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+.age-choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.age-choice span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 2px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+  transition: transform 0.08s ease, box-shadow 0.15s ease;
+}
+.age-choice:active span {
+  transform: scale(0.96);
+}
+.age-choice input:focus-visible + span {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+.age-choice.age-20 input:checked + span {
+  background: linear-gradient(180deg, #ff8ebe, #ff6fa9);
+  border-color: #ffa6cb;
+  color: #3d0a22;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 8px -4px rgba(255, 111, 169, 0.8);
+}
+.age-choice.age-30 input:checked + span {
+  background: linear-gradient(180deg, #86d9ff, #5cc8ff);
+  border-color: #a9e4ff;
+  color: #042b3e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 8px -4px rgba(92, 200, 255, 0.8);
+}
+.age-choice.age-40 input:checked + span {
+  background: linear-gradient(180deg, #82efaa, #5ce68a);
+  border-color: #a8f3c2;
+  color: #063318;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 8px -4px rgba(92, 230, 138, 0.8);
+}
+.age-choice.age-50 input:checked + span {
+  background: linear-gradient(180deg, #ffdd8a, #ffd166);
+  border-color: #ffe39c;
+  color: #3f2c05;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 8px -4px rgba(255, 209, 102, 0.8);
+}
+.age-choice.invalid span {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(228, 56, 107, 0.12);
+}
+
+/* 나이대 색 배지 (style.css의 6기 토큰을 그대로 씀) */
+.badge.age {
+  color: #3a0b21;
+  font-weight: 800;
+  border: 1.5px solid transparent;
+  text-shadow: none;
+  box-shadow: 0 2px 5px -2px rgba(58, 46, 42, 0.35);
+}
+.badge.age.age-20 { background: linear-gradient(180deg, #ff8ebe, #ff6fa9); border-color: #ffa6cb; color: #3d0a22; }
+.badge.age.age-30 { background: linear-gradient(180deg, #86d9ff, #5cc8ff); border-color: #a9e4ff; color: #042b3e; }
+.badge.age.age-40 { background: linear-gradient(180deg, #82efaa, #5ce68a); border-color: #a8f3c2; color: #063318; }
+.badge.age.age-50 { background: linear-gradient(180deg, #ffdd8a, #ffd166); border-color: #ffe39c; color: #3f2c05; }
+.badge.age .age-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(58, 20, 35, 0.55);
+  flex: 0 0 auto;
+}
+.badge.age.sm {
+  font-size: 10.5px;
+  padding: 2px 8px;
+}
+
+/* 완료 화면 */
+.done-badge-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.done-badge-row .badge.age {
+  font-size: 13px;
+  padding: 4px 12px;
+}
+.done-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0 4px;
+  text-align: left;
+}
+.done-step {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 253, 247, 0.7);
+  border: 1px dashed #e6d5c3;
+  font-size: 12px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+.done-step b {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #efe4d6;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.done-step.on {
+  border-style: solid;
+  border-color: #f3b9cd;
+  background: #fff3f8;
+  color: var(--ink);
+  font-weight: 700;
+}
+.done-step.on b {
+  background: var(--pink);
+  color: #fff;
+}
+.done-step small {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--muted);
+}
+@media (max-width: 360px) {
+  .age-choice-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* 응원 구단 선택 (라디오 칩) */
+.team-choice-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.team-choice {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+.team-choice input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.team-choice span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 10px 2px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink-2);
+  white-space: nowrap;
+  transition: transform 0.08s ease, box-shadow 0.15s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.team-choice:active span {
+  transform: scale(0.96);
+}
+.team-choice input:focus-visible + span {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+.team-choice input:checked + span {
+  background: var(--team-soft);
+  border-color: var(--team-color);
+  color: var(--team-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 2px 7px -4px var(--team-color);
+}
+.team-choice.invalid span {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(228, 56, 107, 0.12);
+}
+.team-choice .team-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--team-color, #8a7a6b);
+  flex: 0 0 auto;
+}
+.done-ticket-team {
+  margin-top: 5px;
+}
+.done-ticket-team .team-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+.done-badge-row .team-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+
+/* 6기 — 방청 익명 안내 박스 (watch-apply 공용) */
+.anon-notice {
+  margin: 0 0 14px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1.5px solid #bfe3f5;
+  background: #f1faff;
+  color: #0b4f6c;
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+}
+.anon-notice > b {
+  display: block;
+  font-size: 12.5px;
+  margin-bottom: 2px;
+}
+.anon-notice p b {
+  display: inline;
+  font-weight: 800;
+}
+.anon-notice p {
+  margin: 0;
+}
+.done-anon {
+  margin-top: 12px;
+}
