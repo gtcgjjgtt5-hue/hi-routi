@@ -205,7 +205,8 @@ const S = {
   watchTab: 'lounge', // 응원단 모바일 전환 탭 (lounge | audience)
   watchNear: { lounge: true, audience: true },
   pendingImg: null, // 사회자가 라운지에 붙일 사진(압축된 Data URL) — 전송 전 미리보기용
-  replyTo: null, // 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
+  replyTo: null, // 라운지 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
+  replyWatch: null, // 🍿 응원단 창 답장 대상 메시지 { id, from, sender, side, text } — 응원단 입력창 위 취소 바에 표시
   scrollTo: null,
   nearBottom: true,
   loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 200건, 더 보기마다 +200)
@@ -434,6 +435,7 @@ function login(me, opts = {}) {
     S.chat = null;
     S.pendingImg = null;
     S.replyTo = null;
+    S.replyWatch = null;
     S.watchTab = 'lounge';
     S.watchNear = { lounge: true, audience: true };
     S.scrollTo = 0;
@@ -454,6 +456,7 @@ function login(me, opts = {}) {
   S.chat = null;
   S.pendingImg = null;
   S.replyTo = null;
+  S.replyWatch = null;
   // 초대/입장 파라미터 흔적은 주소창에서 지워요(새로고침 때 재입장 방지)
   try {
     if (/[?&](host|live|join)=/.test(location.search)) {
@@ -481,6 +484,7 @@ function logout() {
     S.chat = null;
     S.pendingImg = null;
     S.replyTo = null;
+    S.replyWatch = null;
     closePhoto();
     const prof = loadWatchProfile();
     S.entry = freshEntry();
@@ -508,6 +512,7 @@ function logout() {
   S.chat = null;
   S.pendingImg = null;
   S.replyTo = null;
+  S.replyWatch = null;
   closePhoto();
   S.entry = freshEntry();
   clearMe();
@@ -862,16 +867,23 @@ function syncDrafts() {
   });
 }
 
-/** 라운지 composer 위 답장 바·사진 미리보기만 갈아끼웁니다 (입력창 textarea 는 그대로) */
+/** 라운지·응원단 composer 위 답장 바·사진 미리보기만 갈아끼웁니다 (입력창 textarea 는 그대로) */
 function patchComposerExtras(screen) {
-  const form = screen.querySelector('form.composer[data-form="lounge"]');
-  if (!form) return;
+  const loungeForm = screen.querySelector('form.composer[data-form="lounge"]');
+  if (loungeForm) {
+    const reply = S.replyTo ? replyBar(S.replyTo) : '';
+    const pending = S.me && S.me.role === 'host' ? safeImg(S.pendingImg) : '';
+    const preview = pending ? composerPreview(pending) : '';
+    patchComposerForm(loungeForm, reply + preview);
+  }
+  const watchForm = screen.querySelector('form.composer[data-form="watch"]');
+  if (watchForm) patchComposerForm(watchForm, S.replyWatch ? audienceReplyBar(S.replyWatch) : '');
+}
+
+/** composer 안 data-slot="extra" 조각(답장 바·사진 미리보기)만 교체 — 바뀐 게 없으면 DOM 그대로 */
+function patchComposerForm(form, html) {
   const field = form.querySelector('.chat-input');
   if (!field) return;
-  const reply = S.replyTo ? replyBar(S.replyTo) : '';
-  const pending = S.me && S.me.role === 'host' ? safeImg(S.pendingImg) : '';
-  const preview = pending ? composerPreview(pending) : '';
-  const html = reply + preview;
   // 바뀐 게 없으면 DOM 을 그대로 둬요 (입력창 위쪽 레이아웃·포커스 흔들림 방지)
   if ((form.dataset.extrasSig || '') === html) return;
   form.dataset.extrasSig = html;
@@ -988,6 +1000,7 @@ function render(opts = {}) {
   S.lastKey = key;
   bindChart();
   growChatInput(document.getElementById('loungeInput'));
+  growChatInput(document.getElementById('chatInput'));
   growChatInput(document.getElementById('watchInput'));
 
   if (S.me.role === 'audience') {
@@ -1473,21 +1486,61 @@ function audienceSelfBadge() {
 function audienceBubble(m) {
   const isHost = m.from === 'host';
   const mine = (S.me.role === 'host' && isHost) || (S.me.role === 'audience' && m.from === S.me.aid);
-  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}">
+  // 답장(지정 댓글) — replyTo 가 없는 기존 메시지도 그대로 잘 그려져요
+  const quote = m.replyTo ? watchReplyQuote(m.replyTo) : '';
+  const who = audienceSenderName(m);
+  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}" data-msg-id="${esc(m.id || '')}">
     <div class="msg-head">${audienceBadge(m)}</div>
+    ${quote}
     <div class="msg-body">${esc(m.text)}</div>
-    <div class="msg-time">${fmtTime(m.at)}</div>
+    <div class="msg-foot">
+      <button class="reply-btn" type="button" data-act="reply-watch" data-id="${esc(m.id || '')}" aria-label="${esc(who)}에게 답장">↩ 답장</button>
+      <span class="msg-time">${fmtTime(m.at)}</span>
+    </div>
   </div>`;
 }
 
-/** 모바일 브라우저 자동완성·자동대문자·맞춤법 보정을 꺼서 한글 입력을 방해하지 않게 */
+/** 응원단 메시지 작성자 표시 이름 — 사회자는 '사회자', 응원단은 공개 닉네임 */
+function audienceSenderName(m) {
+  if (!m) return '응원단';
+  if (m.from === 'host') return '사회자';
+  return m.nick || '응원단';
+}
+
+/** 응원단 창 말풍선 위 인용 블록 — 탭하면 원본 응원단 메시지로 이동 */
+function watchReplyQuote(rq) {
+  const who = rq.from === 'host' ? '🎤 사회자' : rq.sender || '응원단';
+  const target = rq.id ? ` data-target="${esc(rq.id)}"` : '';
+  return `<button class="msg-quote watch-quote" type="button" data-act="jump-msg"${target} aria-label="${esc(who)}의 원래 메시지 보기">
+    <span class="rq-who">↳ ${esc(who)}</span>
+    <span class="rq-text">${esc(rq.text || '메시지')}</span>
+  </button>`;
+}
+
+/** 응원단 입력창 위 답장 대상 취소 바 — "↩ 누구에게 답장: 원문…" (연민트) */
+function audienceReplyBar(reply) {
+  const who = reply.from === 'host' ? '🎤 사회자' : reply.sender || '응원단';
+  return `<div class="composer-reply watch-reply" data-slot="extra">
+    <span class="cr-icon" aria-hidden="true">↩</span>
+    <div class="cr-meta">
+      <b>${esc(who)}에게 답장</b>
+      <span>${esc(reply.text || '메시지')}</span>
+    </div>
+    <button class="preview-x" type="button" data-act="cancel-reply-watch" aria-label="답장 취소">✕</button>
+  </div>`;
+}
+
+/** 모바일 브라우저 자동완성·자동대문자·맞춤법 보정을 꺼서 한글 입력을 방해하지 않게
+ *  enterkeyhint="enter" — 모바일 키보드의 Enter 키가 '전송'이 아니라 '줄바꿈'으로 보이게 */
 const CHAT_INPUT_ATTRS =
-  'autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" data-form-type="other" data-lpignore="true" aria-autocomplete="none"';
+  'autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="enter" data-form-type="other" data-lpignore="true" aria-autocomplete="none"';
 
 function audienceComposer(placeholder, inputId = 'watchInput', cls = '') {
-  return `<form class="composer watch-composer ${cls}" data-form="watch">
-    <input id="${inputId}" name="text" class="chat-input" type="text" maxlength="${MAX_MSG}"
-      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS} value="${esc(S.drafts.watch || '')}">
+  const reply = S.replyWatch ? audienceReplyBar(S.replyWatch) : '';
+  return `<form class="composer watch-composer ${cls}" data-form="watch" data-extras-sig="${esc(reply)}">
+    ${reply}
+    <textarea id="${inputId}" name="text" class="chat-input chat-input-multi" rows="1" maxlength="${MAX_MSG}"
+      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS}>${esc(S.drafts.watch || '')}</textarea>
     <button class="send" type="submit" aria-label="보내기">↑</button>
   </form>`;
 }
@@ -1749,11 +1802,8 @@ function composer(kind, placeholder, inputId, opts = {}) {
     ? `<button class="photo-btn" type="button" data-act="pick-photo" aria-label="사진 첨부">📷</button>
     <input id="loungePhoto" class="photo-input" type="file" accept="image/*" tabindex="-1" aria-hidden="true">`
     : '';
-  const field = opts.multiline
-    ? `<textarea id="${inputId}" name="text" class="chat-input chat-input-multi" rows="1" maxlength="${maxLen}"
-      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS}>${esc(S.drafts[kind] || '')}</textarea>`
-    : `<input id="${inputId}" name="text" class="chat-input" type="text" maxlength="${maxLen}"
-      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS} value="${esc(S.drafts[kind] || '')}">`;
+  const field = `<textarea id="${inputId}" name="text" class="chat-input chat-input-multi" rows="1" maxlength="${maxLen}"
+      placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS}>${esc(S.drafts[kind] || '')}</textarea>`;
   return `<form class="composer" data-form="${kind}" data-extras-sig="${esc(reply + preview)}">
     ${reply}
     ${preview}
@@ -1777,10 +1827,17 @@ function replyBar(reply) {
   </div>`;
 }
 
-/** 입력한 만큼 늘어나는 라운지 입력창(최대 5줄 안팎) */
+/** 입력한 만큼 늘어나는 채팅 입력창(최대 5줄 안팎, 넘치면 스크롤) — 라운지·1:1·응원단 공통 */
 function growChatInput(el) {
   if (!el || el.tagName !== 'TEXTAREA') return;
+  // 먼저 auto 로 되돌려 내용 높이를 다시 잽니다(지운 뒤 한 줄 높이로 줄어들게)
   el.style.height = 'auto';
+  // 숨김 패널(모바일 탭 밖 응원단 창 등)에서는 scrollHeight 가 0 이라 기본 한 줄 높이를 유지해요
+  if (!el.scrollHeight) {
+    el.style.height = '';
+    el.style.overflowY = 'hidden';
+    return;
+  }
   const max = 132;
   const h = Math.min(el.scrollHeight, max);
   el.style.height = `${h}px`;
@@ -2776,7 +2833,7 @@ function wireEvents() {
     if (draftKeyOf(el.id)) {
       // 입력칸의 현재 값(조합 중간값 포함)을 초안에 그대로 반영
       readDraft(el);
-      if (el.id === 'loungeInput' && !S.composing) {
+      if (isChatInputId(el.id) && !S.composing) {
         // 한글 조합 중에는 높이를 건드리지 않아요 (일부 모바일에서 조합이 끊기거나 커서가 튕김)
         growChatInput(el);
       }
@@ -2840,7 +2897,7 @@ function wireEvents() {
     const el = e.target;
     if (el && el.id && draftKeyOf(el.id)) {
       readDraft(el);
-      if (el.id === 'loungeInput') growChatInput(el);
+      if (isChatInputId(el.id)) growChatInput(el);
     }
     if (S.pendingLive) {
       S.pendingLive = false;
@@ -2870,18 +2927,18 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    // Enter 전송 — 라운지(textarea, Shift+Enter 줄바꿈)·1:1·응원단 입력칸 공통
+    // 채팅 입력창(라운지·1:1·응원단)은 모두 textarea — Enter 는 '줄바꿈'
+    //   · 모바일 키보드: Enter 줄바꿈, 전송은 오른쪽 ↑ 버튼(enterkeyhint="enter")
+    //   · 데스크톱: Enter / Shift+Enter 모두 줄바꿈, 전송은 ↑ 버튼 또는 Ctrl/⌘+Enter
     if (e.key !== 'Enter' && e.keyCode !== 13) return;
     const el = e.target;
     if (!el || !el.id || !isChatInputId(el.id)) return;
-    // 한글 IME 조합 중의 Enter 는 '조합 확정'용 키예요 — 여기서 보내면 마지막 글자가 잘리거나
-    // 같은 글이 두 번 전송돼요. 브라우저 기본 동작(조합 확정)에 맡기고 전송하지 않습니다.
+    // 한글 IME 조합 중의 Enter 는 '조합 확정'용 키예요 — 브라우저 기본 동작(조합 확정)에 맡깁니다.
     if (e.isComposing || e.keyCode === 229 || S.composing) return;
-    // Shift+Enter 는 줄바꿈
-    if (e.shiftKey) return;
+    // Ctrl/⌘+Enter 만 전송 (데스크톱 빠른 전송). 일반 Enter·Shift+Enter 는 줄바꿈이라 그대로 둡니다.
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
     const form = el.closest('form[data-form]');
     if (!form) return;
-    // 암시적 제출(브라우저 기본)에 맡기지 않고 직접 한 번만 제출해요 (중복 전송 방지)
     e.preventDefault();
     if (typeof form.requestSubmit === 'function') form.requestSubmit();
     else form.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
@@ -3015,6 +3072,7 @@ function handleAction(act, el, e) {
       S.chat = null;
       S.pendingImg = null;
       S.replyTo = null;
+      S.replyWatch = null;
       S.nearBottom = S.tab === 'lounge';
       S.scrollTo = 0;
       render();
@@ -3024,6 +3082,7 @@ function handleAction(act, el, e) {
       S.chat = null;
       S.pendingImg = null;
       S.replyTo = null;
+      S.replyWatch = null;
       S.nearBottom = el.dataset.tab === 'lounge';
       S.scrollTo = el.dataset.tab === 'lounge' ? 'bottom' : 0;
       render();
@@ -3043,6 +3102,7 @@ function handleAction(act, el, e) {
     /* 1:1 */
     case 'open-host-chat':
       S.replyTo = null;
+      S.replyWatch = null;
       if (S.me.role === 'host') {
         toast('참가자를 명단에서 골라 주세요');
         S.hostTab = 'roster';
@@ -3056,6 +3116,7 @@ function handleAction(act, el, e) {
       break;
     case 'open-dm':
       S.replyTo = null;
+      S.replyWatch = null;
       S.chat = { kind: 'host', pid: el.dataset.id };
       S.scrollTo = 'bottom';
       S.nearBottom = true;
@@ -3063,6 +3124,7 @@ function handleAction(act, el, e) {
       break;
     case 'open-room':
       S.replyTo = null;
+      S.replyWatch = null;
       openRoomChat(el.dataset.room);
       break;
 
@@ -3171,6 +3233,7 @@ function handleAction(act, el, e) {
       S.chat = null;
       S.pendingImg = null;
       S.replyTo = null;
+      S.replyWatch = null;
       S.nearBottom = false;
       S.scrollTo = 0;
       render();
@@ -3201,6 +3264,42 @@ function handleAction(act, el, e) {
     }
     case 'cancel-reply':
       S.replyTo = null;
+      render();
+      break;
+    /* 응원단 창 답장(지정 댓글) */
+    case 'reply-watch': {
+      const id = el.dataset.id;
+      const src = S.data.audienceChat && S.data.audienceChat[id];
+      if (!src || !src.text) {
+        toast('답장할 메시지를 찾지 못했어요');
+        break;
+      }
+      S.replyWatch = {
+        id,
+        from: src.from || '',
+        sender: audienceSenderName(src),
+        side: src.side || '',
+        text: replySummary(src),
+      };
+      if (S.me.role === 'audience') {
+        S.watchTab = 'audience';
+        S.watchNear.audience = true;
+      }
+      S.scrollTo = 'bottom';
+      render();
+      const input = document.getElementById('watchInput');
+      if (input) {
+        try {
+          input.focus({ preventScroll: true });
+        } catch (_) {
+          input.focus();
+        }
+        growChatInput(input);
+      }
+      break;
+    }
+    case 'cancel-reply-watch':
+      S.replyWatch = null;
       render();
       break;
     case 'jump-msg': {
@@ -3431,17 +3530,32 @@ async function handleSubmit(kind, form) {
       return;
     }
     const isHost = S.me.role === 'host';
-    S.drafts.watch = '';
-    if (winput) winput.value = '';
-    S.watchNear.audience = true;
-    await S.store.push('audience/chat', {
+    const msg = {
       from: isHost ? 'host' : S.me.aid,
       nick: isHost ? '사회자' : S.me.nick,
       ageBand: isHost ? '' : S.me.ageBand || 'none',
       side: isHost ? '' : S.me.side || '',
       text: wtext,
       at: Date.now(),
-    });
+    };
+    // 답장(지정 댓글)이면 원본 응원단 메시지 정보를 선택 필드 replyTo 로 함께 저장 (기존 메시지 구조 그대로)
+    if (S.replyWatch) {
+      msg.replyTo = {
+        id: S.replyWatch.id,
+        from: S.replyWatch.from,
+        sender: S.replyWatch.sender,
+        side: S.replyWatch.side || '',
+        text: S.replyWatch.text,
+      };
+    }
+    S.drafts.watch = '';
+    S.replyWatch = null;
+    if (winput) {
+      winput.value = '';
+      growChatInput(winput);
+    }
+    S.watchNear.audience = true;
+    await S.store.push('audience/chat', msg);
     render();
     return;
   }
@@ -3498,7 +3612,10 @@ async function handleSubmit(kind, form) {
 
   if (kind === 'chat') {
     S.drafts.chat = '';
-    if (input) input.value = '';
+    if (input) {
+      input.value = '';
+      growChatInput(input);
+    }
     const c = S.chat;
     if (!c) return;
     if (c.kind === 'host') {
@@ -3524,19 +3641,19 @@ async function sendLounge(msg) {
   await S.store.push('lounge', msg);
 }
 
-/** id 로 라운지 말풍선 DOM 찾기 */
+/** id 로 말풍선 DOM 찾기 (라운지·응원단·1:1 모두 data-msg-id 사용) */
 function msgNode(id) {
   if (!id) return null;
-  const nodes = document.querySelectorAll('#scroll .msg[data-msg-id]');
+  const nodes = document.querySelectorAll('.msg[data-msg-id]');
   for (let i = 0; i < nodes.length; i += 1) {
     if (nodes[i].dataset.msgId === id) return nodes[i];
   }
   return null;
 }
 
-/** 해당 말풍선을 화면 가운데로 부드럽게 스크롤 + 잠깐 하이라이트 */
+/** 해당 말풍선을 화면 가운데로 부드럽게 스크롤 + 잠깐 하이라이트 (응원단 2단 창은 .pane-msgs 스크롤) */
 function scrollToMsg(target) {
-  const sc = document.getElementById('scroll');
+  const sc = target.closest('.pane-msgs') || document.getElementById('scroll');
   if (sc) {
     const scRect = sc.getBoundingClientRect();
     const tRect = target.getBoundingClientRect();

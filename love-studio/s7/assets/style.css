@@ -3858,3 +3858,64 @@ html.s7-app body.watching .phone {
 .cheer-composer .send:active {
   box-shadow: 0 1px 0 #2b8a71;
 }
+
+/* ---- 응원단 창 지정 답장(댓글) — 라운지 답장과 같은 구조, 연민트 테마 ---- */
+.msg-quote.watch-quote {
+  background: #eef9f5;
+  border-color: #c3e7db;
+  border-left-color: #3ca98c;
+}
+.msg-quote.watch-quote:active {
+  background: #d9f2e9;
+}
+.watch-quote .rq-who {
+  color: #2f7a68;
+}
+.composer-reply.watch-reply {
+  background: #eef9f5;
+  border-color: #b9e6d6;
+}
+.watch-reply .cr-icon {
+  background: #cdeee3;
+  color: #2f7a68;
+}
+.watch-reply .cr-meta b {
+  color: #2f7a68;
+}
+.composer-reply.watch-reply .preview-x {
+  background: #d8f1e8;
+  color: #2f7a68;
+}
+.pane-audience .reply-btn:active,
+.cheer-msgs .reply-btn:active {
+  background: #d9f2e9;
+  border-color: #a9dccb;
+  color: #2f7a68;
+}
+@media (hover: hover) {
+  .pane-audience .reply-btn:hover,
+  .cheer-msgs .reply-btn:hover {
+    background: #d9f2e9;
+    color: #2f7a68;
+  }
+}
+@keyframes reply-flash-mint {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(60, 169, 140, 0);
+  }
+  14%,
+  62% {
+    box-shadow: 0 0 0 3px rgba(60, 169, 140, 0.6);
+  }
+}
+.pane-audience .msg-flash .msg-body,
+.pane-audience .msg-flash .msg-quote,
+.cheer-msgs .msg-flash .msg-body,
+.cheer-msgs .msg-flash .msg-quote {
+  animation: reply-flash-mint 1.5s ease-out;
+}
+/* 응원단 입력창도 여러 줄 textarea — 한 줄일 때 높이를 44px 안팎으로 맞춤 */
+.watch-composer .chat-input-multi {
+  min-height: 46px;
+}
