@@ -3919,3 +3919,116 @@ html.s8-app body.watching .phone {
 .watch-composer .chat-input-multi {
   min-height: 46px;
 }
+
+/* ============================================================
+   8기 — 스크롤 고정 + '↓ 새 메시지' 버튼 (app.js v=21)
+   · 새 메시지가 와도 위쪽을 읽는 중이면 스크롤을 튀게 하지 않고
+     하단에 새 메시지 버튼을 띄워요
+   · 브라우저 자동 스크롤 앵커링(iOS Safari 포함)이 DOM 갱신 때
+     scrollTop 을 제멋대로 움직이지 않게 끔
+   ============================================================ */
+.scroll,
+.pane-msgs {
+  overflow-anchor: none;
+}
+
+/* 버튼 자리: 스크롤 창 바로 아래·입력창(composer) 바로 위의 0 높이 자리 */
+.newmsg-dock {
+  position: relative;
+  flex: 0 0 auto;
+  height: 0;
+  width: 100%;
+  z-index: 35;
+  pointer-events: none;
+}
+
+.newmsg-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%) translateY(6px);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px 9px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #f3b9cd;
+  background: #fffaf2;
+  color: var(--pink-deep);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 rgba(58, 46, 42, 0.12), 0 10px 22px -10px rgba(58, 46, 42, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+  cursor: pointer;
+}
+.newmsg-dock.show .newmsg-btn,
+.newmsg-btn:not([hidden]) {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+.newmsg-btn[hidden] {
+  display: none;
+}
+.newmsg-btn:active {
+  transform: translateX(-50%) scale(0.97);
+}
+.newmsg-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--pink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+}
+.newmsg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--pink-deep);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.newmsg-count:empty {
+  display: none;
+}
+
+/* 응원단 전용방(연민트) 안의 버튼은 민트 계열로 */
+.pane-audience .newmsg-btn {
+  border-color: var(--mint-line, #b7e3d2);
+  background: #f6fffb;
+  color: var(--mint-deep, #0f5a48);
+}
+.pane-audience .newmsg-arrow {
+  background: #2f9e82;
+}
+.pane-audience .newmsg-count {
+  background: var(--mint-deep, #0f5a48);
+}
+
+/* 키보드가 올라와 화면이 줄어도 버튼이 입력창을 가리지 않게 composer 위에 뜸
+   (placeNewMsgBtn 이 실제 composer 높이에 맞춰 bottom 을 계산) */
+
+@media (prefers-reduced-motion: reduce) {
+  .newmsg-btn {
+    transition: none;
+  }
+}

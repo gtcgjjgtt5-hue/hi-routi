@@ -114,6 +114,311 @@ function saveRoomRead() {
 /** 대화 목록을 처음 보여 주는 건수 · '이전 대화 더 보기'를 누를 때마다 이만큼씩 더 붙입니다 */
 const PAGE_SIZE = 200;
 
+/* ---------------- 스크롤 고정 · 새 메시지 버튼 ----------------
+   · 바닥 근처(90px 이내)를 보고 있으면: 새 메시지가 오면 즉시(애니메이션 없이) 따라 내려가요
+   · 위쪽을 읽으려고 올려 둔 상태면: scrollTop 을 그대로 지키고 하단에
+     '↓ 새 메시지 N' 버튼을 띄워요 (탭 한 번으로 맨 아래로 이동 + 버튼 사라짐)
+   · 내가 방금 보낸 메시지는 항상 맨 아래로
+   · 자동 추적은 scrollTop 직접 대입(즉시) — 부드러운 스크롤은 버튼 탭 때만
+   ================================================================ */
+const NEAR_PX = 90;
+
+function scrollStateOf(key) {
+  if (!S.scrollState[key]) S.scrollState[key] = { scope: '', near: true, unseen: 0, count: 0 };
+  return S.scrollState[key];
+}
+
+function bumpNav() {
+  S.navTick = (S.navTick || 0) + 1;
+}
+
+function setScrollIntent(key, value) {
+  if (value === null || value === undefined) delete S.scrollIntent[key];
+  else S.scrollIntent[key] = value;
+}
+
+function clearScrollIntents() {
+  S.scrollIntent = {};
+}
+
+function paneVisible(el) {
+  return !!el && el.clientHeight > 0 && el.getClientRects().length > 0;
+}
+
+/** 현재 화면에서 새 메시지를 받는 스크롤 창 목록 (키 · 메시지 총 개수 · 요소 찾기) */
+function scrollStreams() {
+  if (!S.ready || !S.me) return [];
+  const pane = (key) => document.querySelector(`.pane-msgs[data-pane-msgs="${key}"]`);
+  if (S.me.role === 'audience') {
+    return [
+      { key: 'lounge', hold: 'loungeHold', count: loungeAll().length, box: () => pane('lounge') },
+      { key: 'audience', hold: 'audHold', count: audienceChatAll().length, box: () => pane('audience') },
+    ];
+  }
+  const box = () => document.getElementById('scroll');
+  if (S.chat) return [{ key: 'main', count: chatMessages().length, box }];
+  if (S.me.role === 'host') {
+    if (S.hostTab === 'lounge') return [{ key: 'main', hold: 'loungeHold', count: loungeAll().length, box }];
+    if (S.hostTab === 'watch') return [{ key: 'main', hold: 'audHold', count: audienceChatAll().length, box, latest: 'cheer' }];
+    return [];
+  }
+  if (S.tab === 'lounge') return [{ key: 'main', hold: 'loungeHold', count: loungeAll().length, box }];
+  return [];
+}
+
+/** 그 창에서 '최신 메시지가 다 보이는' 스크롤 위치 (기본은 맨 아래) */
+function latestTopOf(key, el, latest) {
+  const max = Math.max(0, el.scrollHeight - el.clientHeight);
+  if (latest === 'cheer' && el) {
+    const msgs = el.querySelector('.cheer-msgs');
+    if (msgs) {
+      const eb = el.getBoundingClientRect();
+      const comp = el.querySelector('form.composer');
+      const compH = comp ? Math.min(comp.getBoundingClientRect().height, el.clientHeight) : 0;
+      const bottomInContent = el.scrollTop + (msgs.getBoundingClientRect().bottom - eb.top);
+      return Math.max(0, Math.min(max, Math.round(bottomInContent - (el.clientHeight - compH) + 8)));
+    }
+  }
+  return max;
+}
+
+function nearBottomOf(key, el, latest) {
+  if (!el || el.clientHeight <= 0) return false;
+  return latestTopOf(key, el, latest) - el.scrollTop <= NEAR_PX;
+}
+
+/** 다시 그리기 전에 각 스크롤 창의 현재 위치와 '화면 맨 위에 보이는 말풍선'을 기억 */
+function captureScroll() {
+  const snap = {};
+  scrollStreams().forEach((st) => {
+    const el = st.box();
+    if (!el) return;
+    const visible = paneVisible(el);
+    let anchor = null;
+    if (visible) {
+      const boxTop = el.getBoundingClientRect().top;
+      const nodes = el.querySelectorAll('.msg, .sysmsg');
+      for (let i = 0; i < nodes.length; i += 1) {
+        const r = nodes[i].getBoundingClientRect();
+        if (r.bottom > boxTop + 1) {
+          anchor = { id: nodes[i].dataset.msgId || '', index: i, offset: r.top - boxTop };
+          break;
+        }
+      }
+    }
+    snap[st.key] = { top: el.scrollTop, height: el.scrollHeight, visible, anchor };
+  });
+  return snap;
+}
+
+/** 새 DOM 에서도 보고 있던 말풍선이 같은 자리에 있도록 scrollTop 을 맞춘다 (위쪽 내용 변화 없으면 scrollTop 그대로) */
+function restoreReadingSpot(el, prev) {
+  if (!prev) return;
+  const a = prev.anchor;
+  if (!a) {
+    el.scrollTop = prev.top;
+    return;
+  }
+  const boxTop = el.getBoundingClientRect().top;
+  let node = null;
+  if (a.id) {
+    const list = el.querySelectorAll('.msg[data-msg-id]');
+    for (let i = 0; i < list.length; i += 1) {
+      if (list[i].dataset.msgId === a.id) {
+        node = list[i];
+        break;
+      }
+    }
+  }
+  if (!node) {
+    const nodes = el.querySelectorAll('.msg, .sysmsg');
+    node = nodes[Math.min(a.index, nodes.length - 1)] || null;
+  }
+  if (!node) {
+    el.scrollTop = prev.top;
+    return;
+  }
+  const delta = node.getBoundingClientRect().top - boxTop - a.offset;
+  if (Math.abs(delta) > 0.5) el.scrollTop = Math.max(0, el.scrollTop + delta);
+}
+
+/** 위로 올려 둔 채 새 메시지가 오면 200건 창이 밀려 보던 글이 출렁이지 않도록, 그만큼 더 그려 둔다 */
+function prepareScrollHolds() {
+  scrollStreams().forEach((st) => {
+    if (!st.hold) return;
+    const stt = scrollStateOf(st.key);
+    if (stt.near) return;
+    const el = st.box();
+    if (!paneVisible(el)) return;
+    const delta = st.count - stt.count;
+    if (delta > 0) S[st.hold] = (S[st.hold] || 0) + delta;
+  });
+}
+
+/** 화면을 다시 그린 뒤: 따라 내려갈지 / 읽던 위치를 지킬지 정하고 '새 메시지' 버튼을 갱신 */
+function settleScroll(snap) {
+  const streams = scrollStreams();
+  if (!streams.length) {
+    applyMainIntent();
+    return;
+  }
+  const scope = `${viewKey()}#${S.navTick || 0}`;
+  let handledMain = false;
+  streams.forEach((st) => {
+    const el = st.box();
+    const stt = scrollStateOf(st.key);
+    const prev = snap ? snap[st.key] : null;
+    let intent = S.scrollIntent[st.key];
+    delete S.scrollIntent[st.key];
+    const total = st.count;
+    if (st.key === 'main') handledMain = true;
+    if (!el) {
+      stt.count = total;
+      return;
+    }
+    if (!paneVisible(el)) {
+      // 숨김 패널(모바일 비활성 탭 등): 기준만 맞춰 두고 건드리지 않음
+      if (stt.scope !== scope) stt.scope = scope;
+      stt.near = true;
+      stt.unseen = 0;
+      stt.count = total;
+      updateNewMsgBtn(st.key);
+      return;
+    }
+    if (stt.scope !== scope) {
+      // 새 화면: 최신 메시지를 보여 주며 시작
+      stt.scope = scope;
+      intent = 'bottom';
+    }
+    let delta = total - stt.count;
+    if (delta < 0) delta = 0;
+
+    if (intent === 'bottom') {
+      stt.near = true;
+      stt.unseen = 0;
+      stt.count = total;
+      if (st.hold) S[st.hold] = 0;
+      el.scrollTop = latestTopOf(st.key, el, st.latest);
+    } else if (typeof intent === 'number') {
+      el.scrollTop = intent;
+      stt.near = nearBottomOf(st.key, el, st.latest);
+      if (stt.near) stt.unseen = 0;
+      if (stt.near && st.hold) S[st.hold] = 0;
+      stt.count = total;
+    } else if (stt.near) {
+      stt.count = total;
+      stt.unseen = 0;
+      if (delta > 0 || !prev) {
+        // 바닥 근처에서 새 메시지 → 즉시 따라 내려간다 (smooth 금지)
+        const target = latestTopOf(st.key, el, st.latest);
+        const max = Math.max(0, el.scrollHeight - el.clientHeight);
+        el.scrollTop = Math.min(max, Math.max(el.scrollTop, target));
+      }
+    } else {
+      // 위쪽을 읽는 중 → 보던 위치를 그대로 지킨다 (절대 맨 아래/맨 위로 튀지 않음)
+      stt.count = total;
+      if (delta > 0) stt.unseen += delta;
+      if (prev && prev.visible) restoreReadingSpot(el, prev);
+      else if (prev) el.scrollTop = prev.top;
+    }
+    if (st.key === 'main') S.nearBottom = stt.near;
+    updateNewMsgBtn(st.key);
+  });
+  if (!handledMain) applyMainIntent();
+}
+
+/** 메시지 목록이 없는 화면(투표·명단·1:1 목록 등)의 #scroll 이동 의도 적용 */
+function applyMainIntent() {
+  if (S.me && S.me.role === 'audience') return;
+  const el = document.getElementById('scroll');
+  const intent = S.scrollIntent.main;
+  if (!el) {
+    delete S.scrollIntent.main;
+    return;
+  }
+  if (intent === 'bottom') el.scrollTop = el.scrollHeight;
+  else if (typeof intent === 'number') el.scrollTop = intent;
+  delete S.scrollIntent.main;
+}
+
+/** 바닥을 보고 있는 창만 최신 위치로 (키보드 열림/닫힘·사진 로딩 때) */
+function followVisibleStreams() {
+  scrollStreams().forEach((st) => {
+    const el = st.box();
+    if (!paneVisible(el)) return;
+    const stt = scrollStateOf(st.key);
+    if (!stt.near) return;
+    const target = latestTopOf(st.key, el, st.latest);
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    el.scrollTop = Math.min(max, Math.max(el.scrollTop, target));
+    updateNewMsgBtn(st.key);
+  });
+}
+
+/** 스크롤 이벤트: 바닥 근처인지 갱신하고, 바닥에 닿으면 '새 메시지' 버튼을 지운다 */
+function onPaneScroll(key, el) {
+  const stt = scrollStateOf(key);
+  const stream = scrollStreams().find((s) => s.key === key);
+  const near = nearBottomOf(key, el, stream && stream.latest);
+  if (key === 'main') S.nearBottom = near;
+  if (key === 'audience') S.watchNear.audience = near;
+  if (key === 'lounge') S.watchNear.lounge = near;
+  if (performance.now() < S.scrollSkipUntil) return; // '새 메시지' 버튼으로 이동 중
+  const wasNear = stt.near;
+  stt.near = near;
+  if (near) {
+    if (stt.unseen) stt.unseen = 0;
+    if (stream) stt.count = stream.count;
+    if (!wasNear && stream && stream.hold && S[stream.hold] > 0) {
+      // 바닥에 닿았으니 임시로 늘려 둔 창을 원래 200건으로 되돌려요
+      S[stream.hold] = 0;
+      scheduleRender();
+    }
+  }
+  updateNewMsgBtn(key);
+}
+
+function newMsgDock(key) {
+  return `<div class="newmsg-dock" data-newmsg-dock="${key}">
+      <button type="button" class="newmsg-btn" data-act="newmsg-bottom" data-key="${key}" aria-label="새 메시지 보기, 맨 아래로 이동" hidden>
+        <span class="newmsg-arrow" aria-hidden="true">↓</span><span class="newmsg-text">새 메시지</span><b class="newmsg-count" data-newmsg-count></b>
+      </button>
+    </div>`;
+}
+
+function updateNewMsgBtn(key) {
+  const stt = S.scrollState[key];
+  const docks = document.querySelectorAll(`[data-newmsg-dock="${key}"]`);
+  if (!docks.length) return;
+  const show = !!stt && stt.unseen > 0 && !stt.near;
+  docks.forEach((dock) => {
+    const btn = dock.querySelector('.newmsg-btn');
+    if (!btn) return;
+    const on = show && dock.getClientRects().length > 0 && dock.offsetParent !== null;
+    btn.hidden = !on;
+    dock.classList.toggle('show', on);
+    if (!on) return;
+    const cnt = btn.querySelector('.newmsg-count');
+    if (cnt) cnt.textContent = String(stt.unseen);
+    placeNewMsgBtn(dock, btn);
+  });
+}
+
+/** 입력창(composer)이 하단에 붙어 있으면 그 위로 띄운다 */
+function placeNewMsgBtn(dock, btn) {
+  const host = dock.parentElement;
+  const comp = host ? host.querySelector('form.composer') : null;
+  const dockTop = dock.getBoundingClientRect().top;
+  let bottom = 10;
+  if (comp) {
+    const cr = comp.getBoundingClientRect();
+    if (cr.height > 0 && cr.top < dockTop && cr.bottom <= dockTop + 6) {
+      bottom = Math.round(dockTop - cr.top) + 10;
+    }
+  }
+  btn.style.bottom = `${bottom}px`;
+}
+
 /** '더 보기'로 대화를 더 그린 뒤에도 보고 있던 위치를 유지하도록 스크롤 앵커를 적용 */
 function applyScrollAnchor() {
   const a = S.anchor;
@@ -125,14 +430,22 @@ function applyScrollAnchor() {
     box = document.querySelector(`[data-pane-msgs="${paneKey}"]`);
     if (box) {
       box.scrollTop = a.top + (box.scrollHeight - a.height);
-      S.watchNear[paneKey] = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+      const stt = scrollStateOf(paneKey);
+      stt.near = nearBottomOf(paneKey, box);
+      if (stt.near) stt.unseen = 0;
+      updateNewMsgBtn(paneKey);
     }
     return;
   }
   box = document.getElementById('scroll');
   if (!box) return;
   box.scrollTop = a.top + (box.scrollHeight - a.height);
-  S.nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120;
+  const stream = scrollStreams().find((s) => s.key === 'main');
+  const stt = scrollStateOf('main');
+  stt.near = nearBottomOf('main', box, stream && stream.latest);
+  S.nearBottom = stt.near;
+  if (stt.near) stt.unseen = 0;
+  updateNewMsgBtn('main');
 }
 
 const fmtTime = (ts) => {
@@ -203,12 +516,21 @@ const S = {
   entry: freshEntry(),
   drafts: { lounge: '', chat: '', ann: '', watch: '' },
   watchTab: 'lounge', // 응원단 모바일 전환 탭 (lounge | audience)
-  watchNear: { lounge: true, audience: true },
+  watchNear: { lounge: true, audience: true }, // (호환) 응원단 창 바닥 근처 여부
   pendingImg: null, // 사회자가 라운지에 붙일 사진(압축된 Data URL) — 전송 전 미리보기용
   replyTo: null, // 라운지 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
   replyWatch: null, // 🍿 응원단 창 답장 대상 메시지 { id, from, sender, side, text } — 응원단 입력창 위 취소 바에 표시
-  scrollTo: null,
-  nearBottom: true,
+  scrollIntent: {}, // 다음 렌더에 적용할 스크롤 의도 { main|lounge|audience: 'bottom' | 숫자 }
+  nearBottom: true, // (호환) 본채팅방 #scroll 이 바닥 근처인지
+  scrollState: {
+    main: { scope: '', near: true, unseen: 0, count: 0 },
+    lounge: { scope: '', near: true, unseen: 0, count: 0 },
+    audience: { scope: '', near: true, unseen: 0, count: 0 },
+  },
+  scrollSkipUntil: 0, // '새 메시지' 버튼으로 이동하는 동안 스크롤 이벤트 무시
+  navTick: 0, // 화면 이동마다 +1 — 스크롤 상태를 새로 시작하기 위함
+  loungeHold: 0, // 위로 올려 읽는 동안 200건 창이 밀리지 않도록 임시로 더 그리는 건수
+  audHold: 0,
   loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 200건, 더 보기마다 +200)
   audLimit: PAGE_SIZE, // 응원단 대화 표시 한도 (처음 200건, 더 보기마다 +200)
   anchor: null, // '더 보기' 클릭 때 보고 있던 위치를 유지하기 위한 스크롤 앵커
@@ -438,7 +760,8 @@ function login(me, opts = {}) {
     S.replyWatch = null;
     S.watchTab = 'lounge';
     S.watchNear = { lounge: true, audience: true };
-    S.scrollTo = 0;
+    bumpNav();
+    clearScrollIntents();
     saveWatchProfile({
       aid: me.aid,
       nick: me.nick,
@@ -467,9 +790,11 @@ function login(me, opts = {}) {
       history.replaceState(null, '', location.pathname + keep + location.hash.replace('#host', ''));
     }
   } catch (_) {}
-  S.scrollTo = 0;
   S.tab = me.role === 'host' ? 'control' : 'lounge';
   S.hostTab = 'control';
+  bumpNav();
+  clearScrollIntents();
+  setScrollIntent('main', 0);
   saveMe(me);
   S.nearBottom = isBottomView();
   subscribeFor(me);
@@ -495,6 +820,8 @@ function logout() {
       nick: prof ? prof.nick || '' : '',
       ageBand: prof ? prof.ageBand || 'none' : 'none',
     };
+    bumpNav();
+    clearScrollIntents();
     closeModal();
     render();
     return;
@@ -516,6 +843,8 @@ function logout() {
   closePhoto();
   S.entry = freshEntry();
   clearMe();
+  bumpNav();
+  clearScrollIntents();
   closeModal();
   render();
 }
@@ -725,7 +1054,9 @@ function openRoomChat(roomId) {
     markRoomRead(roomId);
     scheduleRender();
   });
-  S.scrollTo = 'bottom';
+  bumpNav();
+  clearScrollIntents();
+  setScrollIntent('main', 'bottom');
   S.nearBottom = true;
   render();
 }
@@ -750,27 +1081,14 @@ function setupViewport() {
     const h = Math.max(240, Math.round(raw || window.innerHeight || 0));
     const prev = S.viewportH;
     S.viewportH = h;
-    // 키보드가 올라와 화면이 줄기 전에 '바닥을 보고 있었는지'를 먼저 기억해 둡니다
-    const keepBottom = prev && h < prev - 40 && S.nearBottom && isBottomView();
-    const keepAud = prev && h < prev - 40 && S.watchNear.audience !== false;
     root.style.setProperty('--app-h', `${h}px`);
     // iOS Safari 가 키보드 때문에 문서를 밀어 올린 경우 되돌립니다 (화면 튕김 방지)
     if (vv && vv.offsetTop > 1) {
       window.scrollTo(0, 0);
     }
-    // 화면이 줄어든 뒤에도 바닥을 보고 있던 대화는 바닥을 그대로 유지
+    // 화면이 줄어든 뒤에도 '바닥을 보고 있던' 대화만 바닥을 그대로 유지
     if (prev && h < prev - 40) {
-      requestAnimationFrame(() => {
-        if (keepBottom) {
-          const sc = document.getElementById('scroll');
-          if (sc) sc.scrollTop = sc.scrollHeight;
-          S.nearBottom = true;
-        }
-        if (S.me && S.me.role === 'audience') {
-          if (keepAud) S.watchNear.audience = true;
-          stickWatchPanes();
-        }
-      });
+      requestAnimationFrame(() => followVisibleStreams());
     }
   };
   if (vv) {
@@ -899,6 +1217,8 @@ function patchComposerForm(form, html) {
 function patchScreen() {
   const screen = $('#screen');
   if (!screen) return false;
+  const snap = captureScroll();
+  prepareScrollHolds();
   let html = '';
   try {
     html = S.chat ? chatScreen() : mainScreen();
@@ -911,10 +1231,6 @@ function patchScreen() {
   const regions = tpl.content.querySelectorAll('[data-live]');
   if (!regions.length) return false;
 
-  const scrollEl = document.getElementById('scroll');
-  const oldTop = scrollEl ? scrollEl.scrollTop : 0;
-  const stick = S.scrollTo === 'bottom' || (S.scrollTo == null && S.nearBottom && isBottomView());
-
   regions.forEach((n) => {
     const key = n.getAttribute('data-live');
     const old = screen.querySelector(`[data-live="${key}"]`);
@@ -923,15 +1239,8 @@ function patchScreen() {
   patchComposerExtras(screen);
   syncDrafts();
 
-  if (S.me && S.me.role === 'audience') {
-    // 응원단 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
-    stickWatchPanes();
-  } else if (scrollEl) {
-    if (S.scrollTo === 'bottom' || stick) scrollEl.scrollTop = scrollEl.scrollHeight;
-    else if (typeof S.scrollTo === 'number') scrollEl.scrollTop = S.scrollTo;
-    else scrollEl.scrollTop = oldTop;
-  }
-  S.scrollTo = null;
+  // 따라 내려가거나 읽던 위치를 그대로 지킨 뒤 '새 메시지' 버튼 갱신
+  settleScroll(snap);
   applyScrollAnchor();
   return true;
 }
@@ -948,6 +1257,34 @@ function replaceLiveRegion(old, html) {
   if (prev && html.length > prev.length && html.startsWith(prev)) {
     old.insertAdjacentHTML('beforeend', html.slice(prev.length));
     return;
+  }
+  // 노드 단위 대조: 맨 앞의 '더 보기 N건 남음' 같은 일부 노드만 바뀌고 기존 말풍선이 그대로면,
+  // 그 앞쪽 노드만 교체하고 뒤의 새 말풍선은 덧붙인다 (전체 innerHTML 교체로 인한 스크롤·애니메이션 출렁임 방지)
+  try {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    const next = Array.from(tpl.content.children);
+    const cur = Array.from(old.children);
+    if (cur.length && next.length >= cur.length) {
+      let diff = 0;
+      while (diff < cur.length && diff < next.length && cur[diff].outerHTML === next[diff].outerHTML) diff += 1;
+      if (diff < cur.length) {
+        let sameAfter = true;
+        for (let i = diff + 1; i < cur.length; i += 1) {
+          if (cur[i].outerHTML !== next[i].outerHTML) {
+            sameAfter = false;
+            break;
+          }
+        }
+        if (sameAfter) {
+          cur[diff].replaceWith(next[diff]);
+          for (let i = cur.length; i < next.length; i += 1) old.appendChild(next[i]);
+          return;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[8기] 영역 갱신 대조 실패', err);
   }
   old.innerHTML = html;
 }
@@ -992,9 +1329,10 @@ function render(opts = {}) {
       selStart = active.selectionStart;
     } catch (_) {}
   }
-  const oldScroll = $('#scroll');
-  const oldTop = oldScroll ? oldScroll.scrollTop : 0;
-  const stick = S.scrollTo === 'bottom' || (S.scrollTo == null && S.nearBottom && isBottomView());
+  const prevMainEl = document.getElementById('scroll');
+  const prevMainTop = prevMainEl ? prevMainEl.scrollTop : null;
+  const snap = captureScroll();
+  prepareScrollHolds();
 
   screen.innerHTML = S.chat ? chatScreen() : mainScreen();
   S.lastKey = key;
@@ -1003,18 +1341,13 @@ function render(opts = {}) {
   growChatInput(document.getElementById('chatInput'));
   growChatInput(document.getElementById('watchInput'));
 
-  if (S.me.role === 'audience') {
-    // 응원단 2단 화면은 각 창(.pane-msgs)이 따로 스크롤돼요
-    stickWatchPanes();
-    S.scrollTo = null;
-  } else {
-    const nextScroll = $('#scroll');
-    if (nextScroll) {
-      if (S.scrollTo === 'bottom' || stick) nextScroll.scrollTop = nextScroll.scrollHeight;
-      else if (typeof S.scrollTo === 'number') nextScroll.scrollTop = S.scrollTo;
-      else nextScroll.scrollTop = oldTop;
-    }
-    S.scrollTo = null;
+  const hadMainIntent = Object.prototype.hasOwnProperty.call(S.scrollIntent, 'main');
+  // 따라 내려가거나 읽던 위치를 그대로 지킨 뒤 '새 메시지' 버튼 갱신
+  settleScroll(snap);
+  // 메시지 창이 없는 화면(투표·1:1 목록·명단 등)은 전체를 다시 그려도 보던 스크롤 위치를 지킨다
+  if (!hadMainIntent && prevMainTop != null && !scrollStreams().length) {
+    const sc = document.getElementById('scroll');
+    if (sc) sc.scrollTop = prevMainTop;
   }
 
   if (activeId) {
@@ -1260,6 +1593,7 @@ function mainScreen() {
     </header>
     <div class="stage" data-live="stage">${stageHTML()}</div>
     <main class="scroll" id="scroll">${isHost ? hostView() : participantView()}</main>
+    ${newMsgDock('main')}
     ${tabbar()}
   `;
 }
@@ -1347,8 +1681,18 @@ function pagedMessages(all, limit) {
   return { msgs: all.slice(cut), remain: cut, total: all.length };
 }
 
+/** 지금 그릴 라운지 창 — 위로 올려 읽는 중에는 200건 창이 밀리지 않게 hold 만큼 더 그린다 */
+function loungeWindow() {
+  return pagedMessages(loungeAll(), S.loungeLimit + (S.loungeHold || 0));
+}
+
+/** 지금 그릴 응원단 대화 창 — 위로 올려 읽는 중에는 hold 만큼 더 그린다 */
+function audienceWindow() {
+  return pagedMessages(audienceChatAll(), S.audLimit + (S.audHold || 0));
+}
+
 function sortedLounge() {
-  return pagedMessages(loungeAll(), S.loungeLimit).msgs;
+  return loungeWindow().msgs;
 }
 
 /** '이전 대화 더 보기' 버튼 — 남은 대화가 있을 때만 맨 위에 보여요 */
@@ -1466,7 +1810,7 @@ function audienceChatAll() {
 }
 
 function sortedAudienceChat() {
-  return pagedMessages(audienceChatAll(), S.audLimit).msgs;
+  return audienceWindow().msgs;
 }
 
 /** 응원단 색 — 성별(side)이 있으면 같은 규칙(남 하늘·여 핑크), 없으면 중립색 */
@@ -1545,18 +1889,11 @@ function audienceComposer(placeholder, inputId = 'watchInput', cls = '') {
   </form>`;
 }
 
-function stickWatchPanes() {
-  document.querySelectorAll('[data-pane-msgs]').forEach((el) => {
-    const key = el.dataset.paneMsgs;
-    if (S.watchNear[key] !== false) el.scrollTop = el.scrollHeight;
-  });
-}
-
 function audienceScreen() {
-  const lounge = pagedMessages(loungeAll(), S.loungeLimit);
+  const lounge = loungeWindow();
   const msgs = lounge.msgs;
   const anns = sortedAnnouncements();
-  const aud = pagedMessages(audienceChatAll(), S.audLimit);
+  const aud = audienceWindow();
   const audMsgs = aud.msgs;
   return `
     <header class="topbar">
@@ -1580,8 +1917,8 @@ function audienceScreen() {
           <div class="pane-msgs" data-pane-msgs="lounge" data-live="aud-lounge-msgs">
             ${loadMoreButton(lounge.remain, 'lounge')}
             ${anns.length ? annStack(anns) : ''}
-            ${msgs.length ? msgs.map((m) => msgBubble(m)).join('') : emptyState('아직 인사가 없어요', '참가자들이 인사를 남기면 여기에 바로 보여요')}
-          </div>
+            ${msgs.length ? msgs.map((m) => msgBubble(m)).join('') : emptyState('아직 인사가 없어요', '참가자들이 인사를 남기면 여기에 바로 보여요')}</div>
+          ${newMsgDock('lounge')}
         </section>
         <section class="watch-pane pane-audience ${S.watchTab === 'audience' ? 'active' : ''}" aria-label="응원단 전용방">
           <div class="pane-head">
@@ -1592,8 +1929,8 @@ function audienceScreen() {
           </div>
           <div class="pane-msgs" data-pane-msgs="audience" data-live="aud-pane-msgs">
             ${loadMoreButton(aud.remain, 'audience')}
-            ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}
-          </div>
+            ${audMsgs.length ? audMsgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 인사가 없어요', '첫 인사를 남겨 보세요 🍿')}</div>
+          ${newMsgDock('audience')}
           ${audienceComposer('응원단 창에 한마디 남겨 보세요')}
         </section>
       </div>
@@ -1631,7 +1968,7 @@ function audienceAppRow(a) {
 }
 
 function hostWatchView() {
-  const watch = pagedMessages(audienceChatAll(), S.audLimit);
+  const watch = audienceWindow();
   const msgs = watch.msgs;
   const apps = sortedAudienceApps();
   return `<section class="pad watch-chat-head cheer-head">
@@ -1647,8 +1984,7 @@ function hostWatchView() {
   </section>
   <section class="msgs cheer-msgs" data-live="host-watch-msgs">
     ${loadMoreButton(watch.remain, 'audience')}
-    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}
-  </section>
+    ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}</section>
   ${audienceComposer('사회자로 응원단 창에 말 걸기', 'watchInput', 'cheer-composer')}
   <section class="pad watch-apps-sec">
     <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted" data-live="watch-app-count">${apps.length}명 접수</span></div>
@@ -1680,7 +2016,7 @@ function participantView() {
 
 function loungeView() {
   const isHost = S.me.role === 'host';
-  const lounge = pagedMessages(loungeAll(), S.loungeLimit);
+  const lounge = loungeWindow();
   const msgs = lounge.msgs;
   const anns = sortedAnnouncements();
   return `
@@ -1708,12 +2044,9 @@ function loungeView() {
   </section>
   <section class="msgs" data-live="lounge-msgs">
     ${loadMoreButton(lounge.remain, 'lounge')}
-    ${
-      msgs.length
+    ${msgs.length
         ? msgs.map((m) => msgBubble(m)).join('')
-        : emptyState('아직 인사가 없어요', isHost ? '참가자들이 인사를 남기면 여기에 바로 보여요' : '첫 번째 인사를 남겨 보세요 🙋')
-    }
-  </section>
+        : emptyState('아직 인사가 없어요', isHost ? '참가자들이 인사를 남기면 여기에 바로 보여요' : '첫 번째 인사를 남겨 보세요 🙋')}</section>
   ${composer('lounge', isHost ? '사회자로 라운지에 말 걸기' : '라운지에 인사해 보세요', 'loungeInput', {
     maxLen: LOUNGE_MAX,
     multiline: true,
@@ -2703,6 +3036,16 @@ function annView() {
 
 /* ---------------- 채팅 화면 ---------------- */
 
+/** 지금 열린 1:1 대화의 메시지 목록 (사회자 스레드 · 매칭방 공통) */
+function chatMessages() {
+  const c = S.chat;
+  if (!c || !S.me) return [];
+  if (c.kind === 'host') return S.me.role === 'host' ? threadList(c.pid) : myThread();
+  return Object.entries(S.data.roomChat || {})
+    .map(([id, m]) => ({ ...m, id }))
+    .sort((a, b) => (a.at || 0) - (b.at || 0));
+}
+
 function chatScreen() {
   const c = S.chat;
   if (!c) return mainScreen();
@@ -2718,11 +3061,9 @@ function chatScreen() {
       const p = personOf(pid);
       titleHtml = nameBadge(pid, 'md');
       subHtml = `${esc(ageLabelOf(pid))}${p && p.intro ? ` · ${esc(p.intro)}` : ''}`;
-      msgs = threadList(pid);
     } else {
       titleHtml = '<span class="badge host">🎤 사회자</span>';
       subHtml = '무엇이든 물어보세요';
-      msgs = myThread();
     }
   } else {
     isHostThread = false;
@@ -2732,10 +3073,8 @@ function chatScreen() {
     subHtml = partnerId
       ? `${esc(ageLabelOf(partnerId))} · 비밀 대화`
       : '비밀 대화';
-    msgs = Object.entries(S.data.roomChat || {})
-      .map(([id, m]) => ({ ...m, id }))
-      .sort((a, b) => (a.at || 0) - (b.at || 0));
   }
+  msgs = chatMessages();
 
   const myId = S.me.role === 'host' ? 'host' : S.me.pid;
   return `
@@ -2755,8 +3094,8 @@ function chatScreen() {
         }
       </div>
       ${genderLegend('inchat')}
-      ${msgs.length ? msgs.map((m) => chatBubble(m, myId)).join('') : emptyState('아직 대화가 없어요', '먼저 인사를 건네 보세요')}
-    </main>
+      ${msgs.length ? msgs.map((m) => chatBubble(m, myId)).join('') : emptyState('아직 대화가 없어요', '먼저 인사를 건네 보세요')}</main>
+    ${newMsgDock('main')}
     ${composer('chat', '메시지를 입력하세요', 'chatInput')}
   `;
 }
@@ -2791,15 +3130,12 @@ function wireEvents() {
     handleSubmit(form.dataset.form, form);
   });
 
-  // 사진은 늦게 디코딩돼서 높이가 나중에 커지므로, 바닥을 보고 있으면 다시 맨 아래로
+  // 사진은 늦게 디코딩돼서 높이가 나중에 커지므로, 바닥을 보고 있는 창만 다시 맨 아래로
   document.addEventListener(
     'load',
     (e) => {
       const el = e.target;
-      if (el && el.classList && el.classList.contains('msg-img') && S.nearBottom && isBottomView()) {
-        const sc = document.getElementById('scroll');
-        if (sc) sc.scrollTop = sc.scrollHeight;
-      }
+      if (el && el.classList && el.classList.contains('msg-img')) followVisibleStreams();
     },
     true
   );
@@ -2904,11 +3240,6 @@ function wireEvents() {
       scheduleRender();
     }
   });
-  // 키보드가 올라오며 입력칸에 포커스가 들어오면 응원단 창은 바닥 추적을 다시 켜요
-  document.addEventListener('focusin', (e) => {
-    const el = e.target;
-    if (el && el.id === 'watchInput') S.watchNear.audience = true;
-  });
   document.addEventListener('focusout', () => {
     setTimeout(() => {
       if (isTypingInScreen()) return;
@@ -2948,13 +3279,9 @@ function wireEvents() {
     'scroll',
     (e) => {
       const el = e.target;
-      if (!el) return;
-      if (el.id === 'scroll') {
-        S.nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-      } else if (el.dataset && el.dataset.paneMsgs) {
-        // 응원단 2단 화면: 각 창이 바닥을 보고 있을 때만 새 메시지에 따라 내려가요
-        S.watchNear[el.dataset.paneMsgs] = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
-      }
+      if (!el || !el.dataset) return;
+      if (el.id === 'scroll') onPaneScroll('main', el);
+      else if (el.dataset.paneMsgs) onPaneScroll(el.dataset.paneMsgs, el); // 응원단 2단 각 창
     },
     true
   );
@@ -3020,8 +3347,29 @@ function handleAction(act, el, e) {
     case 'watch-tab':
       S.watchTab = el.dataset.tab === 'audience' ? 'audience' : 'lounge';
       S.watchNear[S.watchTab] = true;
+      bumpNav();
+      clearScrollIntents();
+      setScrollIntent(S.watchTab, 'bottom');
       render();
       break;
+    case 'newmsg-bottom': {
+      // '↓ 새 메시지' 버튼 → 맨 아래로 이동하고 버튼을 지운다
+      const key = ['main', 'lounge', 'audience'].includes(el.dataset.key) ? el.dataset.key : 'main';
+      const stream = scrollStreams().find((s) => s.key === key);
+      const box = stream ? stream.box() : null;
+      const stt = scrollStateOf(key);
+      stt.near = true;
+      stt.unseen = 0;
+      if (stream && stream.hold) S[stream.hold] = 0;
+      if (key === 'main') S.nearBottom = true;
+      if (box) {
+        S.scrollSkipUntil = performance.now() + 400;
+        box.scrollTop = latestTopOf(key, box, stream && stream.latest);
+      }
+      updateNewMsgBtn(key);
+      scheduleRender();
+      break;
+    }
     case 'entry-back':
       S.entry.step = 'start';
       S.entry.error = '';
@@ -3060,7 +3408,7 @@ function handleAction(act, el, e) {
       const height = box ? box.scrollHeight : 0;
       if (kind === 'audience') S.audLimit += PAGE_SIZE;
       else S.loungeLimit += PAGE_SIZE;
-      S.scrollTo = null;
+      clearScrollIntents();
       S.anchor = { kind, top, height };
       render();
       break;
@@ -3073,8 +3421,10 @@ function handleAction(act, el, e) {
       S.pendingImg = null;
       S.replyTo = null;
       S.replyWatch = null;
+      bumpNav();
+      clearScrollIntents();
       S.nearBottom = S.tab === 'lounge';
-      S.scrollTo = 0;
+      setScrollIntent('main', S.tab === 'lounge' ? 'bottom' : 0);
       render();
       break;
     case 'host-tab':
@@ -3083,8 +3433,10 @@ function handleAction(act, el, e) {
       S.pendingImg = null;
       S.replyTo = null;
       S.replyWatch = null;
+      bumpNav();
+      clearScrollIntents();
       S.nearBottom = el.dataset.tab === 'lounge';
-      S.scrollTo = el.dataset.tab === 'lounge' ? 'bottom' : 0;
+      setScrollIntent('main', el.dataset.tab === 'lounge' || el.dataset.tab === 'watch' ? 'bottom' : 0);
       render();
       break;
     case 'close-chat':
@@ -3109,7 +3461,9 @@ function handleAction(act, el, e) {
         render();
       } else {
         S.chat = { kind: 'host', pid: S.me.pid };
-        S.scrollTo = 'bottom';
+        bumpNav();
+        clearScrollIntents();
+        setScrollIntent('main', 'bottom');
         S.nearBottom = true;
         render();
       }
@@ -3118,7 +3472,9 @@ function handleAction(act, el, e) {
       S.replyTo = null;
       S.replyWatch = null;
       S.chat = { kind: 'host', pid: el.dataset.id };
-      S.scrollTo = 'bottom';
+      bumpNav();
+      clearScrollIntents();
+      setScrollIntent('main', 'bottom');
       S.nearBottom = true;
       render();
       break;
@@ -3235,7 +3591,9 @@ function handleAction(act, el, e) {
       S.replyTo = null;
       S.replyWatch = null;
       S.nearBottom = false;
-      S.scrollTo = 0;
+      bumpNav();
+      clearScrollIntents();
+      setScrollIntent('main', 0);
       render();
       break;
 
@@ -3249,7 +3607,7 @@ function handleAction(act, el, e) {
       }
       S.replyTo = { id, pid: src.pid, sender: nameOf(src.pid), text: replySummary(src) };
       S.nearBottom = true;
-      S.scrollTo = 'bottom';
+      setScrollIntent('main', 'bottom');
       render();
       const input = document.getElementById('loungeInput');
       if (input) {
@@ -3284,8 +3642,13 @@ function handleAction(act, el, e) {
       if (S.me.role === 'audience') {
         S.watchTab = 'audience';
         S.watchNear.audience = true;
+        bumpNav();
+        clearScrollIntents();
+        setScrollIntent('audience', 'bottom');
+      } else {
+        clearScrollIntents();
+        setScrollIntent('main', 'bottom');
       }
-      S.scrollTo = 'bottom';
       render();
       const input = document.getElementById('watchInput');
       if (input) {
@@ -3387,8 +3750,10 @@ function closeChat() {
   }
   S.chat = null;
   S.nearBottom = true;
-  S.scrollTo = 0;
   S.drafts.chat = '';
+  bumpNav();
+  clearScrollIntents();
+  setScrollIntent('main', 0);
   render();
 }
 
@@ -3555,6 +3920,9 @@ async function handleSubmit(kind, form) {
       growChatInput(winput);
     }
     S.watchNear.audience = true;
+    // 내가 보낸 메시지는 항상 맨 아래로
+    if (S.me.role === 'audience') setScrollIntent('audience', 'bottom');
+    else setScrollIntent('main', 'bottom');
     await S.store.push('audience/chat', msg);
     render();
     return;
@@ -3600,7 +3968,7 @@ async function handleSubmit(kind, form) {
     S.pendingImg = null;
     S.replyTo = null;
     S.nearBottom = true;
-    S.scrollTo = 'bottom';
+    setScrollIntent('main', 'bottom');
     if (input) {
       input.value = '';
       growChatInput(input);
@@ -3618,6 +3986,8 @@ async function handleSubmit(kind, form) {
     }
     const c = S.chat;
     if (!c) return;
+    // 내가 보낸 메시지는 항상 맨 아래로
+    setScrollIntent('main', 'bottom');
     if (c.kind === 'host') {
       const pid = c.pid;
       const from = S.me.role === 'host' ? 'host' : S.me.pid;
