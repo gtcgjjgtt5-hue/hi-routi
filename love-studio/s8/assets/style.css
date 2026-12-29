@@ -4032,3 +4032,20 @@ html.s8-app body.watching .phone {
     transition: none;
   }
 }
+
+/* ============================================================
+   8기 — 사회자 응원단·라운지 고정 입력창 (app.js v=22)
+   · 입력창(composer)을 스크롤 영역(#scroll) 밖 flex 푸터로 옮겨
+     iOS Safari에서 키보드가 열려도 탭 바 바로 위에 항상 보이게
+   · 탭 바가 아래 safe-area 를 맡으므로 푸터 composer 아래 여백은 10px만
+   ============================================================ */
+.screen > .composer.footer-composer {
+  position: static;
+  padding-bottom: 10px;
+  z-index: 20;
+}
+/* 응원단 탭: 스크롤 영역(#scroll)은 메시지·방청 신청서만 담고
+   입력창·새 메시지 버튼·탭 바는 그 아래 고정 푸터로 쌓입니다 */
+.cheer-scroll {
+  overscroll-behavior: contain;
+}

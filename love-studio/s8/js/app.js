@@ -1071,24 +1071,60 @@ function isBottomView() {
 }
 
 /** iOS Safari 키보드 높이에 맞춰 앱 높이를 맞춥니다 (100dvh 는 키보드 높이를 모릅니다)
-    · --app-h 를 visualViewport.height 로 계속 갱신 → 입력창이 키보드에 가리지 않고 화면이 튀지 않아요 */
+    · --app-h 를 visualViewport.height 로 계속 갱신 → 입력창이 키보드에 가리지 않고 화면이 튀지 않아요
+    · 높이가 바뀌기 직전(키보드 열림·닫힘)에 바닥을 보고 있었으면 최신 메시지를 그대로 따라가고,
+      위쪽을 읽고 있었으면 scrollTop 을 그대로 지켜 옛날 메시지로 튀지 않게 합니다 */
 function setupViewport() {
   const root = document.documentElement;
   root.classList.add('s8-app');
   const vv = window.visualViewport;
+
+  /** 높이 변화 직후: 바닥을 보고 있던 창은 최신 위치로, 읽던 창은 원래 scrollTop 으로 */
+  const pinAfterResize = (before) => {
+    scrollStreams().forEach((st) => {
+      const el = st.box();
+      const b = before[st.key];
+      if (!el || !b || !paneVisible(el)) return;
+      const stt = scrollStateOf(st.key);
+      if (b.near) {
+        stt.near = true;
+        stt.unseen = 0;
+        el.scrollTop = latestTopOf(st.key, el, st.latest);
+      } else {
+        el.scrollTop = b.top;
+      }
+      if (st.key === 'main') S.nearBottom = stt.near;
+      updateNewMsgBtn(st.key);
+    });
+  };
+
   const apply = () => {
     const raw = vv ? vv.height : window.innerHeight;
     const h = Math.max(240, Math.round(raw || window.innerHeight || 0));
+    // iOS Safari 가 키보드 때문에 문서를 밀어 올린 경우 되돌립니다 (화면 튕김 방지)
+    if (vv && vv.offsetTop > 1) window.scrollTo(0, 0);
     const prev = S.viewportH;
+    if (prev === h) return;
+
+    // --app-h 를 바꾸기 전(지금 화면) 기준으로 '바닥을 보고 있었는지'와 scrollTop 을 기억
+    const before = {};
+    scrollStreams().forEach((st) => {
+      const el = st.box();
+      if (!el || !paneVisible(el)) return;
+      before[st.key] = { top: el.scrollTop, near: nearBottomOf(st.key, el, st.latest) };
+    });
+
     S.viewportH = h;
     root.style.setProperty('--app-h', `${h}px`);
-    // iOS Safari 가 키보드 때문에 문서를 밀어 올린 경우 되돌립니다 (화면 튕김 방지)
-    if (vv && vv.offsetTop > 1) {
-      window.scrollTo(0, 0);
-    }
-    // 화면이 줄어든 뒤에도 '바닥을 보고 있던' 대화만 바닥을 그대로 유지
-    if (prev && h < prev - 40) {
-      requestAnimationFrame(() => followVisibleStreams());
+
+    if (Object.keys(before).length) {
+      const pin = () => pinAfterResize(before);
+      requestAnimationFrame(() => {
+        pin();
+        requestAnimationFrame(pin);
+      });
+      // iOS Safari 가 키보드 애니메이션 뒤 레이아웃을 늦게 맞추는 경우까지 한 번 더
+      setTimeout(pin, 140);
     }
   };
   if (vv) {
@@ -1582,6 +1618,21 @@ function mainScreen() {
   const isHost = S.me.role === 'host';
   const roomsN = isHost ? 0 : myRooms().length;
   const unreadN = isHost ? 0 : totalUnread();
+  // 채팅 입력창(composer)은 스크롤 영역(#scroll) 밖의 고정 푸터 flex 자식으로 둡니다.
+  // → iOS Safari 키보드가 올라와 화면(--app-h)이 줄어도 탭 바 바로 위에 항상 보여요
+  //   (스크롤 영역 안 sticky 는 iOS Safari에서 말풍선 아래로 밀려 사라졌어요)
+  const watchTab = isHost && S.hostTab === 'watch';
+  const loungeTab = isHost ? S.hostTab === 'lounge' : S.tab === 'lounge';
+  const footer = watchTab
+    ? audienceComposer('사회자로 응원단 창에 말 걸기', 'watchInput', 'cheer-composer footer-composer')
+    : loungeTab
+    ? composer('lounge', isHost ? '사회자로 라운지에 말 걸기' : '라운지에 인사해 보세요', 'loungeInput', {
+        maxLen: LOUNGE_MAX,
+        multiline: true,
+        photo: isHost,
+        cls: 'footer-composer',
+      })
+    : '';
   return `
     <header class="topbar">
       <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
@@ -1592,7 +1643,8 @@ function mainScreen() {
       }
     </header>
     <div class="stage" data-live="stage">${stageHTML()}</div>
-    <main class="scroll" id="scroll">${isHost ? hostView() : participantView()}</main>
+    <main class="scroll${watchTab ? ' cheer-scroll' : ''}" id="scroll">${isHost ? hostView() : participantView()}</main>
+    ${footer}
     ${newMsgDock('main')}
     ${tabbar()}
   `;
@@ -1985,7 +2037,6 @@ function hostWatchView() {
   <section class="msgs cheer-msgs" data-live="host-watch-msgs">
     ${loadMoreButton(watch.remain, 'audience')}
     ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}</section>
-  ${audienceComposer('사회자로 응원단 창에 말 걸기', 'watchInput', 'cheer-composer')}
   <section class="pad watch-apps-sec">
     <div class="section-head"><h2>📝 방청 신청서</h2><span class="muted" data-live="watch-app-count">${apps.length}명 접수</span></div>
     <p class="section-note">방청 신청서는 <code>studio_s8/audience_applications</code> 로 따로 들어와요. 응원단 창은 <b>닉네임만 정하면 PIN 없이 바로 입장</b>이라, 신청서를 낸 분에게 응원단 링크를 보내 주면 돼요.</p>
@@ -2047,11 +2098,6 @@ function loungeView() {
     ${msgs.length
         ? msgs.map((m) => msgBubble(m)).join('')
         : emptyState('아직 인사가 없어요', isHost ? '참가자들이 인사를 남기면 여기에 바로 보여요' : '첫 번째 인사를 남겨 보세요 🙋')}</section>
-  ${composer('lounge', isHost ? '사회자로 라운지에 말 걸기' : '라운지에 인사해 보세요', 'loungeInput', {
-    maxLen: LOUNGE_MAX,
-    multiline: true,
-    photo: isHost,
-  })}
   `;
 }
 
@@ -2137,7 +2183,7 @@ function composer(kind, placeholder, inputId, opts = {}) {
     : '';
   const field = `<textarea id="${inputId}" name="text" class="chat-input chat-input-multi" rows="1" maxlength="${maxLen}"
       placeholder="${esc(placeholder)}" ${CHAT_INPUT_ATTRS}>${esc(S.drafts[kind] || '')}</textarea>`;
-  return `<form class="composer" data-form="${kind}" data-extras-sig="${esc(reply + preview)}">
+  return `<form class="composer${opts.cls ? ` ${opts.cls}` : ''}" data-form="${kind}" data-extras-sig="${esc(reply + preview)}">
     ${reply}
     ${preview}
     ${photoBtn}
