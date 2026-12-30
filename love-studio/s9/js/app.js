@@ -3509,15 +3509,36 @@ function wireEvents() {
     }, 0);
   });
 
+  /** 데스크톱 PC(마우스·트랙패드 같은 fine pointer)인지 — 응원단 입력창 Enter 전송 판별용
+   *  터치 위주 기기(모바일·iPadOS)는 (hover: hover) and (pointer: fine) 이 false 라 모바일 규칙 그대로 */
+  function isFinePointerDesktop() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches);
+    } catch (_) {
+      return false;
+    }
+  }
+
   document.addEventListener('keydown', (e) => {
     // 채팅 입력창(라운지·1:1·응원단)은 모두 textarea — Enter 는 '줄바꿈'
     //   · 모바일 키보드: Enter 줄바꿈, 전송은 오른쪽 ↑ 버튼(enterkeyhint="enter")
-    //   · 데스크톱: Enter / Shift+Enter 모두 줄바꿈, 전송은 ↑ 버튼 또는 Ctrl/⌘+Enter
+    //   · 데스크톱 라운지·1:1: Enter / Shift+Enter 모두 줄바꿈, 전송은 ↑ 버튼 또는 Ctrl/⌘+Enter
+    //   · 데스크톱 응원단 입력창(watchInput): Enter 전송, Shift+Enter 줄바꿈, Ctrl/⌘+Enter 전송
     if (e.key !== 'Enter' && e.keyCode !== 13) return;
     const el = e.target;
     if (!el || !el.id || !isChatInputId(el.id)) return;
     // 한글 IME 조합 중의 Enter 는 '조합 확정'용 키예요 — 브라우저 기본 동작(조합 확정)에 맡깁니다.
     if (e.isComposing || e.keyCode === 229 || S.composing) return;
+    const isWatchInput = el.id === 'watchInput';
+    if (isWatchInput && isFinePointerDesktop() && !e.shiftKey && !e.altKey) {
+      // PC 응원단: 그냥 Enter(또는 Ctrl/⌘+Enter) → 즉시 전송, Shift+Enter → 줄바꿈
+      const watchForm = el.closest('form[data-form="watch"]');
+      if (!watchForm) return;
+      e.preventDefault();
+      if (typeof watchForm.requestSubmit === 'function') watchForm.requestSubmit();
+      else watchForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      return;
+    }
     // Ctrl/⌘+Enter 만 전송 (데스크톱 빠른 전송). 일반 Enter·Shift+Enter 는 줄바꿈이라 그대로 둡니다.
     if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
     const form = el.closest('form[data-form]');
