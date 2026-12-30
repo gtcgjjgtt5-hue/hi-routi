@@ -65,7 +65,7 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=10';
+} from './data.js?v=11';
 import { createStore, demoTemplate } from './store.js?v=9';
 import {
   computeMatches,
@@ -74,9 +74,11 @@ import {
   fitChartLabels,
   normalizeVote,
   picksOf,
+  firstPicksOf,
+  finalPickOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=9';
+} from './matching.js?v=10';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -546,6 +548,7 @@ const S = {
   viewportH: 0, // visualViewport 기준 화면 높이(--app-h) — iOS 키보드 높이 대응
   lastKey: '', // 마지막으로 전체 그린 화면 구조 키
   pendingLive: false, // 입력 중이라 미뤄 둔 실시간 렌더
+  finalDraft: null, // 3부 최종 선택 임시 초안 { pid, id } — '최종 선택 제출'을 눌러야 저장돼요
   roomRead: {}, // 매칭방별 마지막으로 읽은 시각(기기 localStorage) — 안 읽음 배지 계산용
 };
 
@@ -2251,20 +2254,22 @@ function voteView() {
   const mySide = sideOf(S.me.pid);
   const list = rosterOf(otherSide(mySide));
   const v = normalizeVote(S.data.myVote);
+  if (r.final) return finalVoteView(r, list, v);
+
+  // 2부 · 첫인상 — 1지망·2지망만 (최종 선택과 완전히 분리)
   return `<section class="pad">
     <div class="section-head">
       <h2>💘 사랑의 작대기</h2>
-      <span class="muted">${esc(r.short)}</span>
+      <span class="muted">${esc(r.short)} · 첫인상</span>
     </div>
     <p class="section-note">${esc(r.hint)}</p>
     ${genderLegend()}
 
     <div class="my-picks card">
-      <span class="mini-label">내 선택</span>
+      <span class="mini-label">내 첫인상 선택</span>
       <div class="pick-chips">
         ${pickChip('1지망', v.first)}
         ${pickChip('2지망', v.second)}
-        ${r.final ? pickChip('최종', v.final) : ''}
       </div>
       <span class="save-state">${S.data.myVote && S.data.myVote.at ? `저장됨 ${fmtTime(S.data.myVote.at)}` : '아직 저장 전'}</span>
     </div>
@@ -2273,11 +2278,64 @@ function voteView() {
     ${
       list.length
         ? `${pickSection('first', '1지망', '꼭 한 명을 골라 주세요', list, v.first)}
-           ${pickSection('second', '2지망', '있으면 골라 주세요 (선택)', list, v.second)}
-           ${r.final ? pickSection('final', '최종 선택', '3부 최종 선택 · 1지망보다 우선해요', list, v.final) : ''}`
+           ${pickSection('second', '2지망', '있으면 골라 주세요 (선택)', list, v.second)}`
         : emptyState('아직 상대가 없어요', '상대 성별 참가자가 입장하면 여기에 바로 보여요')
     }
     ${tipCard('🤫', '마음은 나만 알고 있어요', '결과 발표 전까지 다른 참가자에게는 보이지 않아요.')}
+  </section>`;
+}
+
+/** 3부 · 최종 선택 — 딱 1명만 고르고 '최종 선택 제출'로 저장. 1·2지망 선택 UI는 보여 주지 않아요 */
+function finalVoteView(r, list, v) {
+  const mySide = sideOf(S.me.pid);
+  const saved = v.final || null;
+  const draft = S.finalDraft && S.finalDraft.pid === S.me.pid ? S.finalDraft.id : null;
+  const picked = draft || saved;
+  const canSubmit = !!draft && draft !== saved;
+  const savedAt = S.data.myVote && S.data.myVote.at ? fmtTime(S.data.myVote.at) : '';
+  const past = [];
+  if (v.first) past.push('1지망 ' + `<b class="name-age ${sexClassOf(v.first)}">${esc(nameOf(v.first))}</b>`);
+  if (v.second) past.push('2지망 ' + `<b class="name-age ${sexClassOf(v.second)}">${esc(nameOf(v.second))}</b>`);
+  const stateText = canSubmit
+    ? '바꾼 최종 선택이 아직 제출되지 않았어요 — 아래 <b>최종 선택 제출</b>을 눌러 주세요'
+    : saved
+      ? `최종 선택 제출됨 ${savedAt ? `· ${savedAt}` : ''}`
+      : '아직 최종 선택을 제출하지 않았어요';
+
+  return `<section class="pad vote-final">
+    <div class="section-head">
+      <h2>💘 최종 선택</h2>
+      <span class="muted">${esc(r.short)} · 딱 1명</span>
+    </div>
+    <p class="section-note"><b>마음에 드는 단 한 명</b>만 고르세요. 최종 커플은 <b>최종 선택 ↔ 최종 선택</b>이 서로 맞은 두 사람만이에요. (1인 1커플)</p>
+    ${genderLegend()}
+
+    <div class="my-picks card final-mine ${saved ? 'done' : ''}">
+      <span class="mini-label">내 최종 선택</span>
+      <div class="pick-chips">
+        ${pickChip('최종', picked)}
+      </div>
+      <span class="save-state">${stateText}</span>
+    </div>
+
+    <p class="section-note"><b>${mySide === 'm' ? '여자' : '남자'} ${list.length}명</b> 중에서 <b>1명</b>만 고르세요. 번호를 한 번 더 누르면 취소돼요.</p>
+    ${
+      list.length
+        ? pickSection('final', '최종 선택 (딱 1명)', '이 사람과 최종 커플이 되고 싶어요', list, picked)
+        : emptyState('아직 상대가 없어요', '상대 성별 참가자가 입장하면 여기에 바로 보여요')
+    }
+
+    <button class="btn primary block final-submit" data-act="submit-final" ${canSubmit ? '' : 'disabled'}>💘 최종 선택 제출</button>
+
+    ${
+      past.length
+        ? `<details class="past-picks card"><summary>지난 첫인상 선택 보기 (참고 · 최종 매칭에 영향 없음)</summary>
+            <div class="pick-chips">${past.join(' ')}</div>
+            <p class="section-note">2부 첫인상(1·2지망) 기록이에요. 최종 매칭은 최종 선택만으로 계산해요.</p>
+          </details>`
+        : `<p class="section-note center">첫인상(1·2지망) 선택은 최종 매칭에 반영되지 않아요.</p>`
+    }
+    ${tipCard('🤫', '최종 선택은 사회자만 볼 수 있어요', '결과 발표 전까지 다른 참가자에게는 보이지 않아요.')}
   </section>`;
 }
 
@@ -2319,6 +2377,12 @@ async function saveVote(kind, target) {
     toast('지금은 투표 시간이 아니에요');
     return;
   }
+  // 3부 최종 선택은 final 하나만 — 따로 제출 버튼(submitFinal)으로 저장해요
+  if (r.final) {
+    stageFinalPick(target);
+    return;
+  }
+  if (kind === 'final') return;
   const cur = normalizeVote(S.data.myVote);
   const next = { first: cur.first, second: cur.second, final: cur.final };
 
@@ -2334,7 +2398,7 @@ async function saveVote(kind, target) {
       return;
     }
     next[kind] = target;
-    // 같은 사람이 여러 칸에 중복되지 않도록 (1지망과 최종은 같이 둘 수 있어요)
+    // 같은 사람이 여러 칸에 중복되지 않도록
     if (next.second === next.first) next.second = null;
     if (next.final === next.second) next.second = null;
   }
@@ -2348,6 +2412,46 @@ async function saveVote(kind, target) {
   toast('저장했어요 💾');
 }
 
+/** 3부 최종 선택 — 카드를 누르면 임시로 골라 두기만 해요 (아직 저장 안 됨) */
+function stageFinalPick(target) {
+  if (!S.me || S.me.role !== 'participant') return;
+  const r = roundByIdSafe(S.data.status.round);
+  if (!r.votingOpen || !r.final) return;
+  if (!target || !byId(target)) return;
+  const cur = S.finalDraft && S.finalDraft.pid === S.me.pid ? S.finalDraft.id : null;
+  if (cur === target) {
+    S.finalDraft = null;
+  } else {
+    S.finalDraft = { pid: S.me.pid, id: target };
+  }
+  render();
+}
+
+/** 3부 최종 선택 제출 — final 만 갱신(2부 first·second 기록은 참고용으로 그대로 둠) */
+async function submitFinal() {
+  if (!S.me || S.me.role !== 'participant') return;
+  const pid = S.me.pid;
+  const r = roundByIdSafe(S.data.status.round);
+  if (!r.votingOpen || !r.final) {
+    toast('지금은 최종 선택 시간이 아니에요');
+    return;
+  }
+  const draft = S.finalDraft && S.finalDraft.pid === pid ? S.finalDraft.id : null;
+  const cur = normalizeVote(S.data.myVote);
+  if (!draft) {
+    toast('최종 선택할 1명을 골라 주세요');
+    return;
+  }
+  if (cur.final === draft) {
+    toast('이미 최종 선택을 제출했어요');
+    return;
+  }
+  await S.store.set(`votes/${pid}`, { first: cur.first || null, second: cur.second || null, final: draft, at: Date.now() });
+  S.finalDraft = null;
+  toast('최종 선택 제출 완료 💘');
+  render();
+}
+
 /* ----- 결과 ----- */
 
 function resultView() {
@@ -2357,8 +2461,9 @@ function resultView() {
   const me = S.me;
   const myMatchRooms = myRooms();
   const myPick = normalizeVote(S.data.myVote || picks[me.pid] || {});
+  const excluded = !myPick.final;
 
-  return `<section class="pad">
+  return `<section class="pad result-final">
     ${
       myMatchRooms.length
         ? `${myMatchRooms.map((r) => matchedCard(r.partner, r.roomId)).join('')}
@@ -2367,34 +2472,58 @@ function resultView() {
                ? `<div class="multi-room-note">💌 열린 1:1 방이 <b>${myMatchRooms.length}개</b> 있어요 · 하단 <b>1:1</b> 탭에서 방마다 새 메시지를 확인하세요</div>`
                : ''
            }`
-        : noMatchCard()
+        : excluded
+          ? finalExcludedCard()
+          : noMatchCard()
     }
 
-    <div class="section-head"><h2>사랑의 작대기</h2><span class="muted">${pairs.length}쌍 매칭</span></div>
-    ${arrowChartSVG({ votes: picks, meId: me.pid, showAll: true })}
+    <div class="section-head"><h2>💘 최종 매칭</h2><span class="muted">최종 선택 기준 · ${pairs.length}쌍</span></div>
+    <p class="section-note">최종 선택에서 <b>서로를 고른 두 사람</b>만 커플이에요. (1인 1커플)</p>
+    ${pairs.length ? `<div class="card final-pairs-card">${pairs
+      .map(
+        (p) => `<div class="pair-row">
+          ${nameBadge(p.a, 'sm')}
+          <span class="heart-line">💘</span>
+          ${nameBadge(p.b, 'sm')}
+        </div>`
+      )
+      .join('')}</div>` : ''}
+    ${arrowChartSVG({ votes: picks, meId: me.pid, showAll: true, mode: 'final' })}
 
-    <div class="section-head"><h2>서로의 선택</h2></div>
+    <div class="section-head"><h2>최종 선택</h2><span class="muted">최종 선택만 표시</span></div>
     <div class="pick-list card">
       ${ROSTER.map((p) => {
         const v = normalizeVote(picks[p.id]);
         const mine = p.id === me.pid;
         return `<div class="pick-row ${mine ? 'me' : ''}">
           ${nameBadge(p.id, 'sm')}
-          <span class="pick-row-body">${pickSummary(v)}</span>
+          <span class="pick-row-body">${pickSummary(v, false, 'final')}</span>
         </div>`;
       }).join('')}
     </div>
-    ${myPick.first ? `<p class="section-note center">내 선택 · ${esc(pickSummary(myPick, true))}</p>` : ''}
+    ${myPick.final ? `<p class="section-note center">내 최종 선택 · ${esc(nameOf(myPick.final))}</p>` : ''}
   </section>`;
 }
 
-function pickSummary(v, plain) {
+/** 결과 공개 후 — 최종 선택을 내지 않은 참가자 안내 */
+function finalExcludedCard() {
+  return `<div class="result-card final-excluded">
+    <span class="result-kicker">최종 선택 미제출</span>
+    <p class="result-sub">최종 선택을 제출하지 않아 매칭에서 제외됐습니다.<br>다음엔 마음에 드는 한 명을 꼭 남겨 주세요 💌</p>
+    <button class="btn ghost block" data-act="open-host-chat">사회자에게 문의하기</button>
+  </div>`;
+}
+
+/** 선택 요약 — mode: 'final'(최종만) | 'first'(1·2지망만) | 생략(전부) */
+function pickSummary(v, plain, mode) {
   const parts = [];
   const nm = (id) => (plain ? nameOf(id) : `<b class="name-age ${sexClassOf(id)}">${esc(nameOf(id))}</b>${teamChipOf(id)}`);
-  if (v.final) parts.push(plain ? `최종 ${nameOf(v.final)}` : `최종 ${nm(v.final)}`);
-  if (v.first) parts.push(plain ? `1지망 ${nameOf(v.first)}` : `1지망 ${nm(v.first)}`);
-  if (v.second) parts.push(plain ? `2지망 ${nameOf(v.second)}` : `2지망 ${nm(v.second)}`);
-  if (!parts.length) return '<span class="muted">선택 없음</span>';
+  const wantFinal = mode !== 'first';
+  const wantFirst = mode !== 'final';
+  if (wantFinal && v.final) parts.push(plain ? `최종 ${nameOf(v.final)}` : `최종 ${nm(v.final)}`);
+  if (wantFirst && v.first) parts.push(plain ? `1지망 ${nameOf(v.first)}` : `1지망 ${nm(v.first)}`);
+  if (wantFirst && v.second) parts.push(plain ? `2지망 ${nameOf(v.second)}` : `2지망 ${nm(v.second)}`);
+  if (!parts.length) return mode === 'final' ? '<span class="muted">최종 선택 안 함</span>' : '<span class="muted">선택 없음</span>';
   if (plain) return parts.join(' · ').replace(/<[^>]+>/g, '');
   return parts.join(' · ');
 }
@@ -2403,9 +2532,9 @@ function matchedCard(partner, roomId) {
   const rid = roomId || (myRoom() ? myRoom().roomId : '');
   const unread = rid ? roomUnreadCount(rid) : 0;
   return `<div class="result-card matched">
-    <span class="result-kicker">💘 매칭 성사${unread ? ` · <i class="unread-inline">새 메시지 ${unread}</i>` : ''}</span>
+    <span class="result-kicker">💘 최종 매칭 성사${unread ? ` · <i class="unread-inline">새 메시지 ${unread}</i>` : ''}</span>
     <h3>${nameBadge(partner, 'big')}</h3>
-    <p class="result-sub">${esc(ageLabelOf(partner))} · 서로를 선택했어요</p>
+    <p class="result-sub">${esc(ageLabelOf(partner))} · 최종 선택에서 서로를 골랐어요</p>
     ${rid ? `<button class="btn primary block" data-act="open-room" data-room="${rid}">1:1 비밀방 들어가기 💌${unread ? ` (${unread})` : ''}</button>` : ''}
   </div>`;
 }
@@ -2521,8 +2650,12 @@ function hostView() {
 
 function controlView() {
   const r = roundByIdSafe(S.data.status.round);
-  const voteCnt = Object.keys(S.data.votes || {}).length;
+  const votes = S.data.votes || {};
+  const voteCnt = Object.keys(votes).length;
   const paired = S.data.results && S.data.results.pairs ? S.data.results.pairs.length : 0;
+  const finalDone = ROSTER.filter((p) => finalPickOf(votes[p.id]));
+  const finalMissing = ROSTER.filter((p) => !finalPickOf(votes[p.id]));
+  const finalPairs = computeMatches(votes, { mode: 'final' }).pairs;
   const counts = ageCounts();
   const pendingApps = pendingApplications();
   return `<section class="pad">
@@ -2590,8 +2723,21 @@ function controlView() {
       <button class="btn primary" data-act="round-next" ${r.step >= 4 ? 'disabled' : ''}>다음 단계 →</button>
     </div>
 
+    <div class="card final-status final-status-inline ${ROSTER.length && !finalMissing.length ? 'ok' : 'warn'}">
+      <span class="mini-label">최종 선택 현황 · 결과 공개 전 확인</span>
+      <b class="final-count">최종 선택 완료 ${finalDone.length} / ${ROSTER.length}명 · 최종 매칭 ${finalPairs.length}쌍</b>
+      ${
+        !ROSTER.length
+          ? '<p class="muted">참가자가 아직 없어요.</p>'
+          : finalMissing.length
+            ? `<p class="final-missing">⚠️ 최종 미선택 ${finalMissing.length}명: ${finalMissing.map((p) => esc(nameOf(p.id))).join(', ')}</p>`
+            : '<p class="final-ok">모두 최종 선택을 제출했어요 🎉</p>'
+      }
+      <p class="section-note">결과 공개는 <b>최종 선택(최종 ↔ 최종)</b>만으로 매칭해요 · 1·2지망(첫인상)은 반영되지 않아요.</p>
+    </div>
+
     <button class="btn reveal block" data-act="reveal">💘 결과 공개 &amp; 매칭방 열기</button>
-    <p class="section-note center">공개하면 모든 참가자에게 서로의 선택이 보이고, 서로 고른 두 사람의 1:1 방이 열려요.</p>
+    <p class="section-note center">공개하면 모든 참가자에게 <b>최종 선택</b>이 보이고, 최종 선택을 서로 고른 두 사람의 1:1 방이 열려요.</p>
 
     <div class="card">
       <span class="mini-label">바로 보내기</span>
@@ -2983,67 +3129,127 @@ async function rejectApplication(appId) {
 
 function hostVoteView() {
   const votes = S.data.votes || {};
-  const tally = tallyVotes(votes);
-  const { pairs } = computeMatches(votes);
+  // 첫인상(2부 · 1·2지망) 참고 집계 — final 무시
+  const firstTally = tallyVotes(votes, { mode: 'first' });
+  const firstPairs = computeMatches(votes, { mode: 'first' }).pairs;
+  // 최종 선택(3부 · final) 결과 집계 — first·second 무시, 1인 1커플
+  const finalTally = tallyVotes(votes, { mode: 'final' });
+  const finalPairs = computeMatches(votes, { mode: 'final' }).pairs;
   const votedCount = Object.keys(votes).length;
+  const finalDone = ROSTER.filter((p) => finalPickOf(votes[p.id]));
+  const finalMissing = ROSTER.filter((p) => !finalPickOf(votes[p.id]));
 
-  const tallyRows = ROSTER.filter((p) => tally[p.id])
-    .sort((a, b) => (tally[b.id] ? tally[b.id].total : 0) - (tally[a.id] ? tally[a.id].total : 0))
+  const finalTallyRows = ROSTER.filter((p) => finalTally[p.id])
+    .sort((a, b) => finalTally[b.id].final - finalTally[a.id].final)
     .map((p) => {
-      const t = tally[p.id];
+      const t = finalTally[p.id];
       return `<div class="tally-row">
         ${nameBadge(p.id, 'sm')}
         <span class="tally-bars">
-          ${t.final ? `<i class="tb final" style="width:${Math.min(100, t.final * 22)}%"></i>` : ''}
-          <i class="tb first" style="width:${Math.min(100, t.first * 22)}%"></i>
-          <i class="tb second" style="width:${Math.min(100, t.second * 18)}%"></i>
+          <i class="tb final" style="width:${Math.min(100, t.final * 22)}%"></i>
         </span>
-        <span class="tally-num">1지망 ${t.first} · 2지망 ${t.second}${t.final ? ` · 최종 ${t.final}` : ''}</span>
+        <span class="tally-num">최종 ${t.final}표</span>
       </div>`;
     })
     .join('');
 
-  const pickRows = ROSTER.map((p) => {
+  const firstTallyRows = ROSTER.filter((p) => firstTally[p.id])
+    .sort((a, b) => firstTally[b.id].total - firstTally[a.id].total)
+    .map((p) => {
+      const t = firstTally[p.id];
+      return `<div class="tally-row">
+        ${nameBadge(p.id, 'sm')}
+        <span class="tally-bars">
+          <i class="tb first" style="width:${Math.min(100, t.first * 22)}%"></i>
+          <i class="tb second" style="width:${Math.min(100, t.second * 18)}%"></i>
+        </span>
+        <span class="tally-num">1지망 ${t.first} · 2지망 ${t.second}</span>
+      </div>`;
+    })
+    .join('');
+
+  const pairRows = (pairs) =>
+    pairs
+      .map(
+        (p) => `<div class="pair-row">
+          ${nameBadge(p.a, 'sm')}
+          <span class="heart-line">💘</span>
+          ${nameBadge(p.b, 'sm')}
+          ${S.data.rooms && S.data.rooms[p.key] ? '<span class="open-mark">방 열림</span>' : ''}
+        </div>`
+      )
+      .join('');
+
+  // 개별 최종 선택 — final 만
+  const finalPickRows = ROSTER.map((p) => {
     const v = normalizeVote(votes[p.id]);
-    const submitted = !!votes[p.id];
-    return `<div class="pick-row ${submitted ? '' : 'pending'}">
+    return `<div class="pick-row ${v.final ? '' : 'pending'}">
       ${nameBadge(p.id, 'sm')}
-      <span class="pick-row-body">${submitted ? pickSummary(v) : '<span class="muted">아직 안 골랐어요</span>'}</span>
+      <span class="pick-row-body">${v.final ? pickSummary(v, false, 'final') : '<span class="muted">최종 선택 안 함</span>'}</span>
     </div>`;
   }).join('');
 
-  return `<section class="pad">
-    <div class="section-head"><h2>투표 현황</h2><span class="muted">${votedCount}/${ROSTER.length}</span></div>
-    <div class="card">
-      <span class="mini-label">받은 표</span>
-      ${tallyRows || '<p class="muted">아직 표가 없어요.</p>'}
+  // 개별 첫인상 선택 — first·second 만 (final 무시)
+  const firstPickRows = ROSTER.map((p) => {
+    const v = normalizeVote(votes[p.id]);
+    const has = !!(v.first || v.second);
+    return `<div class="pick-row ${has ? '' : 'pending'}">
+      ${nameBadge(p.id, 'sm')}
+      <span class="pick-row-body">${has ? pickSummary(v, false, 'first') : '<span class="muted">첫인상 선택 없음</span>'}</span>
+    </div>`;
+  }).join('');
+
+  return `<section class="pad host-vote">
+    <div class="section-head"><h2>💘 최종 선택 결과</h2><span class="muted">3부 · 최종↔최종</span></div>
+
+    <div class="card final-status ${ROSTER.length && !finalMissing.length ? 'ok' : 'warn'}">
+      <span class="mini-label">최종 선택 완료</span>
+      <b class="final-count">최종 선택 완료 ${finalDone.length} / ${ROSTER.length}명 · 최종 매칭 ${finalPairs.length}쌍</b>
+      ${
+        !ROSTER.length
+          ? '<p class="muted">참가자가 아직 없어요.</p>'
+          : finalMissing.length
+            ? `<p class="final-missing">⚠️ 최종 미선택 ${finalMissing.length}명: ${finalMissing.map((p) => esc(nameOf(p.id))).join(', ')}</p>`
+            : '<p class="final-ok">모두 최종 선택을 제출했어요 🎉</p>'
+      }
+      <p class="section-note">최종 매칭은 <b>최종 선택 ↔ 최종 선택</b>이 서로 맞은 두 사람만 1쌍(1인 1커플)이에요. 1·2지망(첫인상)은 반영되지 않아요.</p>
     </div>
 
-    <div class="card">
-      <span class="mini-label">예상 매칭 ${pairs.length}쌍</span>
-      ${
-        pairs.length
-          ? pairs
-              .map(
-                (p) => `<div class="pair-row">
-                  ${nameBadge(p.a, 'sm')}
-                  <span class="heart-line">💘</span>
-                  ${nameBadge(p.b, 'sm')}
-                  ${S.data.rooms && S.data.rooms[p.key] ? '<span class="open-mark">방 열림</span>' : ''}
-                </div>`
-              )
-              .join('')
-          : '<p class="muted">서로 선택한 커플이 아직 없어요.</p>'
-      }
+    <div class="card final-pairs-card">
+      <span class="mini-label">최종 매칭 ${finalPairs.length}쌍 (최종 선택 기준)</span>
+      ${finalPairs.length ? pairRows(finalPairs) : '<p class="muted">최종 선택을 서로 고른 커플이 아직 없어요.</p>'}
     </div>
 
     <button class="btn reveal block" data-act="reveal">💘 결과 공개 &amp; 매칭방 열기</button>
 
-    <div class="section-head"><h2>관계도</h2></div>
-    ${arrowChartSVG({ votes, showAll: true })}
+    <div class="card final-tally-card">
+      <span class="mini-label">최종 선택 받은 표 (final)</span>
+      ${finalTallyRows || '<p class="muted">아직 최종 선택이 없어요.</p>'}
+    </div>
 
-    <div class="section-head"><h2>개별 선택</h2></div>
-    <div class="pick-list card">${pickRows || '<p class="muted">아직 참가자가 없어요.</p>'}</div>
+    <div class="section-head"><h3>최종 선택 관계도</h3><span class="muted">최종 선택만</span></div>
+    ${arrowChartSVG({ votes, showAll: true, mode: 'final' })}
+
+    <div class="section-head"><h3>개별 최종 선택</h3></div>
+    <div class="pick-list card">${finalPickRows || '<p class="muted">아직 참가자가 없어요.</p>'}</div>
+
+    <div class="first-ref-block">
+      <div class="section-head"><h2>🎈 첫인상 참고</h2><span class="muted">2부 · 1·2지망만 · 최종 무관</span></div>
+      <p class="section-note">2부 첫인상(1지망·2지망) 기록이에요. <b>최종 매칭에는 전혀 반영되지 않아요.</b></p>
+      <div class="card first-pairs-card">
+        <span class="mini-label">1·2지망 상호 호감 ${firstPairs.length}쌍 (참고)</span>
+        ${firstPairs.length ? pairRows(firstPairs) : '<p class="muted">1·2지망 상호 호감이 아직 없어요.</p>'}
+      </div>
+      <div class="card first-tally-card">
+        <span class="mini-label">첫인상 받은 표 (1·2지망만)</span>
+        ${firstTallyRows || '<p class="muted">아직 1·2지망 표가 없어요.</p>'}
+      </div>
+      ${arrowChartSVG({ votes, showAll: true, mode: 'first' })}
+      <div class="section-head"><h3>개별 첫인상 선택 (참고)</h3><span class="muted">1·2지망만</span></div>
+      <div class="pick-list card">${firstPickRows || '<p class="muted">아직 참가자가 없어요.</p>'}</div>
+    </div>
+
+    <p class="section-note center">전체 투표 도착 ${votedCount}/${ROSTER.length}명</p>
   </section>`;
 }
 
@@ -3495,6 +3701,9 @@ function handleAction(act, el, e) {
     /* 작대기 */
     case 'pick':
       saveVote(el.dataset.kind, el.dataset.id);
+      break;
+    case 'submit-final':
+      submitFinal();
       break;
 
     /* 1:1 */
@@ -4207,25 +4416,36 @@ async function stepRound(dir) {
 
 function confirmReveal() {
   const votes = S.data.votes || {};
-  const { pairs } = computeMatches(votes);
+  // 최종 매칭은 오직 final ↔ final 상호만 (first·second 무시)
+  const { pairs } = computeMatches(votes, { mode: 'final' });
+  const total = ROSTER.length;
+  const finalDone = ROSTER.filter((p) => finalPickOf(votes[p.id]));
+  const missing = ROSTER.filter((p) => !finalPickOf(votes[p.id]));
   const already = S.data.results && S.data.results.pairs;
   openModal({
     title: '💘 결과를 공개할까요?',
-    body: `지금까지 ${Object.keys(votes).length}명이 투표했어요.<br>상호 선택 <b>${pairs.length}쌍</b>의 1:1 방이 열리고, 모든 참가자에게 서로의 선택이 공개됩니다.${
+    body: `최종 선택 완료 <b class="confirm-final-done">${finalDone.length}/${total}명</b> · 최종 매칭 <b class="confirm-final-pairs">${pairs.length}쌍</b>${
+      missing.length
+        ? `<br><span class="missing-warn">⚠️ 최종 선택 미제출 ${missing.length}명: ${esc(missing.map((p) => nameOf(p.id)).join(', '))}<br>이 참가자들은 최종 매칭에서 제외돼요.</span>`
+        : total
+          ? '<br>✅ 모두 최종 선택을 제출했어요'
+          : ''
+    }<br><br>최종 선택(최종 ↔ 최종)을 서로 고른 <b>${pairs.length}쌍</b>의 1:1 방이 열리고, 모든 참가자에게 <b>최종 선택</b>이 공개됩니다.<br>첫인상(1·2지망)은 최종 매칭에 반영되지 않아요.${
       already ? '<br><br><b>이미 공개된 결과가 있어요. 다시 공개하면 새로 계산해 덮어씁니다.</b>' : ''
     }`,
     okText: '공개하기',
-    danger: false,
+    danger: missing.length > 0,
     onOk: doReveal,
   });
 }
 
 async function doReveal() {
   const votes = S.data.votes || {};
-  const { pairs } = computeMatches(votes);
+  // 최종 선택(최종 ↔ 최종) 상호만 — 1인 1커플. first·second 는 절대 섞지 않아요
+  const { pairs } = computeMatches(votes, { mode: 'final' });
   const rooms = {};
   pairs.forEach((p) => {
-    rooms[p.key] = { a: p.a, b: p.b, at: Date.now(), via: p.via };
+    rooms[p.key] = { a: p.a, b: p.b, at: Date.now(), via: 'final' };
   });
   const picks = {};
   Object.entries(votes).forEach(([pid, raw]) => {
@@ -4233,16 +4453,17 @@ async function doReveal() {
     picks[pid] = { first: v.first, second: v.second, final: v.final };
   });
 
-  await S.store.update('rooms', rooms);
-  await S.store.set('results', { at: Date.now(), pairs, picks, count: pairs.length });
+  // 최종 커플 방만 남기도록 통째로 교체(이전 공개 때 열린 방이 남지 않게)
+  await S.store.set('rooms', Object.keys(rooms).length ? rooms : {});
+  await S.store.set('results', { at: Date.now(), pairs, picks, count: pairs.length, mode: 'final' });
   await S.store.update('status', { round: 'reveal', updatedAt: Date.now() });
   await S.store.push('lounge', {
     pid: 'host',
     type: 'system',
-    text: `🎉 사랑의 작대기 결과 발표! ${pairs.length}쌍의 매칭이 성사되었습니다`,
+    text: `🎉 사랑의 작대기 대망의 최종 결과 발표! 최종 선택 ${pairs.length}쌍의 매칭이 성사되었습니다`,
     at: Date.now(),
   });
-  toast(`결과 공개 완료 · ${pairs.length}쌍 매칭`);
+  toast(`최종 결과 공개 완료 · 최종 매칭 ${pairs.length}쌍`);
 }
 
 function confirmReset() {

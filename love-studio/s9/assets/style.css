@@ -4049,3 +4049,98 @@ html.s9-app body.watching .phone {
 .cheer-scroll {
   overscroll-behavior: contain;
 }
+
+/* ============================================================
+   9기 — 첫인상(1·2지망) vs 최종 선택(final) 완전 분리 UI
+   · r3 최종 선택 화면: 최종 선택 딱 1명 + '최종 선택 제출' 버튼
+   · 사회자: 최종 선택 완료 N/전체명 · 미선택자 · 최종 매칭 / 첫인상 참고 분리
+   ============================================================ */
+.vote-final .final-mine.done {
+  border-color: #ffb7d1;
+  background: #fff4f8;
+}
+.vote-final .pick-section:first-of-type .pick-head b {
+  font-size: 15px;
+  color: var(--red);
+}
+.final-submit {
+  margin-top: 12px;
+  font-weight: 800;
+}
+.past-picks {
+  margin-top: 12px;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+.past-picks summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--muted);
+  list-style: none;
+}
+.past-picks summary::-webkit-details-marker {
+  display: none;
+}
+.past-picks summary::before {
+  content: '▸ ';
+}
+.past-picks[open] summary::before {
+  content: '▾ ';
+}
+.past-picks .pick-chips {
+  margin-top: 8px;
+}
+.final-status {
+  border: 1.5px solid var(--line);
+}
+.final-status.warn {
+  border-color: #ffcf7a;
+  background: #fffaf0;
+}
+.final-status.ok {
+  border-color: #b9e4c8;
+  background: #f4fbf6;
+}
+.final-status .final-count {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ink);
+  margin: 4px 0 4px;
+  line-height: 1.4;
+}
+.final-status .final-missing {
+  margin: 4px 0;
+  color: #b3651a;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.final-status .final-ok {
+  margin: 4px 0;
+  color: #2f7a4b;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.first-ref-block {
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 2px dashed var(--line);
+}
+.first-ref-block > .section-head h2,
+.first-ref-block .first-pairs-card,
+.first-ref-block .first-tally-card {
+  opacity: 0.92;
+}
+.final-excluded {
+  border: 1.5px solid var(--line);
+  background: var(--paper);
+}
+.missing-warn {
+  color: #b3651a;
+  font-weight: 700;
+}
+.chart-mode-tip {
+  font-weight: 700;
+  color: var(--ink-2);
+}

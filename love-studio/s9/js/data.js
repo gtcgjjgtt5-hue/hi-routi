@@ -151,7 +151,7 @@ export const ROUNDS = [
     short: '3부',
     label: '3부 · 최종 사랑의 작대기',
     desc: '최종 선택을 남겨 주세요. 결과는 사회자가 공개합니다',
-    hint: '최종 선택을 하면 1지망보다 우선해요',
+    hint: '최종 선택은 딱 1명 · 최종 선택끼리 서로 고른 두 사람만 커플이 돼요',
     votingOpen: true,
     final: true,
   },

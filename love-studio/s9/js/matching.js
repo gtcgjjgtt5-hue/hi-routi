@@ -2,6 +2,11 @@
    사랑의 스튜디오 9기 — 사랑의 작대기 (투표 · 매칭 · 관계도)
    ------------------------------------------------------------
    명단은 data.js 의 동적 ROSTER / MEN / WOMEN 을 그대로 읽습니다.
+
+   ※ 2부 '첫인상'(first·second)과 3부 '최종 선택'(final)은 완전히 분리합니다.
+     · 첫인상 참고  : first·second 끼리만 (final 무시)  → computeMatches(votes, { mode: 'first' })
+     · 최종 선택 결과: final ↔ final 상호만 (first·second 무시, 1인 1커플)
+                      → computeMatches(votes) / { mode: 'final' }  (기본값)
    ============================================================ */
 
 import {
@@ -14,7 +19,7 @@ import {
   teamOf,
   sexColorOf,
   sexInkOf,
-} from './data.js?v=10';
+} from './data.js?v=11';
 
 /** 투표 원본을 안전한 형태로 */
 export function normalizeVote(raw) {
@@ -27,7 +32,7 @@ export function normalizeVote(raw) {
   };
 }
 
-/** 우선순위 순 선택 목록 (최종 > 1지망 > 2지망), 중복 제거 */
+/** 우선순위 순 선택 목록 (최종 > 1지망 > 2지망), 중복 제거 — 화면 표시용 */
 export function picksOf(raw) {
   const v = normalizeVote(raw);
   const out = [];
@@ -37,12 +42,29 @@ export function picksOf(raw) {
   return out;
 }
 
-/** 상대가 나를 몇 순위로 골랐는지 */
-export function chosenRank(raw, targetId) {
+/** 첫인상(2부) 선택 목록 — 1지망·2지망만. final 은 절대 섞지 않아요 */
+export function firstPicksOf(raw) {
   const v = normalizeVote(raw);
-  if (v.final && v.final === targetId) return 'final';
-  if (v.first && v.first === targetId) return 'first';
-  if (v.second && v.second === targetId) return 'second';
+  const out = [];
+  [v.first, v.second].forEach((id) => {
+    if (id && !out.includes(id)) out.push(id);
+  });
+  return out;
+}
+
+/** 최종 선택(3부) — final 하나만. first·second 는 무시 */
+export function finalPickOf(raw) {
+  return normalizeVote(raw).final || null;
+}
+
+/** 상대가 나를 몇 순위로 골랐는지 (all: 세 순위 모두 / first: 1·2지망만 / final: 최종만) */
+export function chosenRank(raw, targetId, mode = 'all') {
+  const v = normalizeVote(raw);
+  if (mode !== 'first' && v.final && v.final === targetId) return 'final';
+  if (mode !== 'final') {
+    if (v.first && v.first === targetId) return 'first';
+    if (v.second && v.second === targetId) return 'second';
+  }
   return null;
 }
 
@@ -51,46 +73,81 @@ export function pairKey(a, b) {
 }
 
 /**
- * 상호 선택된 커플 계산
+ * 상호 선택 커플 계산 — 첫인상과 최종 선택을 완전히 분리
+ *
+ * 해석: opts.strictFinal === false → 'first'(첫인상 참고: first·second 만)
+ *      그 외(기본값) → 'final'(최종 선택: final ↔ final 상호만, 1인 1커플, first·second 무시)
+ *
  * @param {Object} votes  { [pid]: {first, second, final} }
- * @returns {{pairs: Array<{a:string,b:string,via:string,key:string}>, mutual: Object}}
+ * @param {{mode?:'final'|'first', strictFinal?:boolean}} [opts]
+ * @returns {{pairs: Array<{a:string,b:string,via:string,key:string}>, mutual: Object, mode: string}}
  */
-export function computeMatches(votes) {
+export function computeMatches(votes, opts = {}) {
   const list = votes || {};
+  const mode = opts && (opts.mode === 'first' || opts.strictFinal === false) ? 'first' : 'final';
   const pairs = [];
   const mutual = {};
-  const ids = Object.keys(list);
-  ids.forEach((a) => {
-    picksOf(list[a]).forEach((b) => {
-      if (!byId(b) || !list[b]) return;
-      const back = chosenRank(list[b], a);
-      if (!back) return;
-      const key = pairKey(a, b);
-      if (pairs.some((p) => p.key === key)) return;
-      const mine = chosenRank(list[a], b);
-      let via = 'first';
-      if (mine === 'final' || back === 'final') via = 'final';
-      else if (mine === 'second' && back === 'second') via = 'second';
-      else if (back === 'second') via = 'second';
-      pairs.push({ a, b, via, key });
-      mutual[a] = mutual[a] || [];
-      mutual[a].push(b);
-      mutual[b] = mutual[b] || [];
-      mutual[b].push(a);
+  const addPair = (a, b, via) => {
+    const key = pairKey(a, b);
+    if (pairs.some((p) => p.key === key)) return;
+    pairs.push({ a, b, via, key });
+    mutual[a] = mutual[a] || [];
+    mutual[a].push(b);
+    mutual[b] = mutual[b] || [];
+    mutual[b].push(a);
+  };
+
+  if (mode === 'first') {
+    // 첫인상 참고 — 오직 first·second 끼리만 상호 호감 (final 무시)
+    Object.keys(list).forEach((a) => {
+      firstPicksOf(list[a]).forEach((b) => {
+        if (!byId(b) || !list[b]) return;
+        const back = chosenRank(list[b], a, 'first');
+        if (!back) return;
+        const mine = chosenRank(list[a], b, 'first');
+        const via = mine === 'first' && back === 'first' ? 'first' : 'second';
+        addPair(a, b, via);
+      });
     });
-  });
-  return { pairs, mutual };
+  } else {
+    // 최종 선택 — 오직 final ↔ final 상호만, 1인 1커플 (first·second 완전 무시)
+    const used = new Set();
+    Object.keys(list)
+      .sort()
+      .forEach((a) => {
+        if (used.has(a)) return;
+        const b = finalPickOf(list[a]);
+        if (!b || b === a || !byId(b) || !list[b]) return;
+        if (used.has(b)) return;
+        if (finalPickOf(list[b]) !== a) return;
+        used.add(a);
+        used.add(b);
+        addPair(a, b, 'final');
+      });
+  }
+  return { pairs, mutual, mode };
 }
 
-/** 받은 표 집계 */
-export function tallyVotes(votes) {
+/**
+ * 받은 표 집계 — opts.mode 로 첫인상/최종 선택을 분리
+ *   mode: 'first'  → 1지망·2지망만 (final 무시)
+ *         'final'  → 최종만 (first·second 무시)
+ *         'all'(기본) → 세 표 모두 (호환용)
+ */
+export function tallyVotes(votes, opts = {}) {
+  const mode = opts && opts.mode === 'first' ? 'first' : opts && opts.mode === 'final' ? 'final' : 'all';
   const out = {};
   Object.entries(votes || {}).forEach(([pid, raw]) => {
     const v = normalizeVote(raw);
-    [v.first, v.second, v.final].forEach((target, i) => {
+    const entries = [];
+    if (mode !== 'final') {
+      entries.push([v.first, 'first']);
+      entries.push([v.second, 'second']);
+    }
+    if (mode !== 'first' && v.final) entries.push([v.final, 'final']);
+    entries.forEach(([target, rank]) => {
       if (!target) return;
       out[target] = out[target] || { first: 0, second: 0, final: 0, total: 0, from: [] };
-      const rank = i === 0 ? 'first' : i === 1 ? 'second' : 'final';
       out[target][rank] += 1;
       out[target].total += 1;
       out[target].from.push({ pid, rank });
@@ -220,27 +277,33 @@ function ringOf(id) {
 }
 
 /**
- * @param {{votes:Object, meId?:string, showAll?:boolean}} opts
+ * 관계도(SVG) — mode 로 첫인상/최종 선택을 완전히 분리해서 그립니다.
+ *   mode: 'final'(기본) → 최종 선택(final) 화살표만 + 최종 커플(mutual final) 하트
+ *         'first'        → 1지망·2지망 화살표만 + 첫인상 상호 호감(참고) 하트 (final 무시)
+ * @param {{votes:Object, meId?:string, showAll?:boolean, mode?:'final'|'first'}} opts
  *   showAll=false 이면 내가 고른 선만 그립니다(공개 전 참가자 화면).
  */
 export function arrowChartSVG(opts = {}) {
   const votes = opts.votes || {};
   const meId = opts.meId || null;
   const showAll = opts.showAll !== false;
+  const mode = opts.mode === 'first' ? 'first' : 'final';
   // 명단 인원이 늘어나도 줄 수에 맞춰 높이가 늘어나도록 계산
   const rows = Math.max(MEN.length, WOMEN.length, 10);
   const height = TOP_PAD + ROW_H * rows + BOTTOM_PAD;
-  const { pairs } = computeMatches(votes);
+  const { pairs } = computeMatches(votes, { mode });
   const pairMap = new Map(pairs.map((p) => [p.key, p]));
   const rowsY = (i) => TOP_PAD + i * ROW_H + ROW_H / 2;
 
+  const ranks = mode === 'first' ? ['first', 'second'] : ['final'];
   const lines = [];
   Object.entries(votes).forEach(([pid, raw]) => {
     if (!showAll && pid !== meId) return;
     const person = byId(pid);
     if (!person) return;
     const v = normalizeVote(raw);
-    [['first', v.first], ['second', v.second], ['final', v.final]].forEach(([rank, target]) => {
+    ranks.forEach((rank) => {
+      const target = v[rank];
       const other = byId(target);
       if (!other || other.side === person.side) return;
       const y1 = rowsY(person.num - 1);
@@ -300,9 +363,20 @@ export function arrowChartSVG(opts = {}) {
   const headL = (labelEdge('m') - LABEL_MAX_W + COL_LEFT + NODE_R) / 2;
   const headR = VB_W - headL;
 
+  const legend =
+    mode === 'first'
+      ? `<span><i class="ln m"></i>남자 1·2지망</span>
+      <span><i class="ln w"></i>여자 1·2지망</span>
+      <span><i class="ln pair"></i>첫인상 상호 호감 (참고)</span>`
+      : `<span><i class="ln m"></i>남자 최종 선택</span>
+      <span><i class="ln w"></i>여자 최종 선택</span>
+      <span><i class="ln pair"></i>최종 매칭 (최종↔최종)</span>`;
+  const tip = mode === 'first' ? '첫인상(1·2지망)만 반영한 참고 관계도예요 · 최종 매칭과 무관해요' : '최종 선택(final)만 반영한 관계도예요 · 1·2지망은 표시하지 않아요';
+  const aria = mode === 'first' ? '첫인상 참고 관계도 (1·2지망만)' : '최종 선택 관계도 (최종 선택만)';
+
   return `
-  <div class="chart-wrap">
-    <svg class="chart" viewBox="0 0 ${VB_W} ${height}" role="img" aria-label="사랑의 작대기 관계도 (번호 옆 나이대·응원 구단)">
+  <div class="chart-wrap" data-chart-mode="${mode}">
+    <svg class="chart" viewBox="0 0 ${VB_W} ${height}" role="img" aria-label="${aria}">
       <text x="${headL}" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#4E8FD8">남자</text>
       <text x="${headR}" y="24" text-anchor="middle" font-size="11" font-weight="700" fill="#E0648F">여자</text>
       <line x1="14" y1="34" x2="${VB_W - 14}" y2="34" stroke="#EADFD2" stroke-width="1"></line>
@@ -314,11 +388,10 @@ export function arrowChartSVG(opts = {}) {
       </g>
     </svg>
     <p class="chart-legend">
-      <span><i class="ln m"></i>남자 선택</span>
-      <span><i class="ln w"></i>여자 선택</span>
-      <span><i class="ln pair"></i>매칭</span>
+      ${legend}
     </p>
     <p class="chart-tip">번호 옆 표시는 나이대 · 응원 구단 · 번호를 누르면 그 사람의 작대기만 볼 수 있어요</p>
+    <p class="chart-tip chart-mode-tip">${tip}</p>
   </div>`;
 }
 
