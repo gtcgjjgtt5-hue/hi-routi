@@ -190,7 +190,7 @@ function renderForm() {
       <div class="field">
         <label for="f-year">출생연도 <span class="opt-inline">선택</span></label>
         <input class="apply-input" id="f-year" name="year" type="number" inputmode="numeric" min="1940" max="2026"
-          step="1" placeholder="예: 1990 (넣으면 나이대가 자동 선택돼요)">
+          step="1" placeholder="예: 1992 (넣으면 나이대가 자동 선택돼요)">
         <div class="year-preview" id="yearPreview">출생연도를 넣으면 나이대를 자동으로 골라 드려요 · 나이 제한은 없어요</div>
         <div class="field-msg" id="msg-year"></div>
       </div>

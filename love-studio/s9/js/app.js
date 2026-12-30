@@ -13,7 +13,8 @@
    ============================================================ */
 
 import {
-  HOST_PIN,
+  HOST_PIN_SALT,
+  HOST_PIN_HASH,
   SEASON_LABEL,
   ROSTER,
   MEN,
@@ -475,7 +476,7 @@ const agoLabel = (ts) => {
 function freshEntry() {
   return {
     step: 'start',
-    hostPin: '',
+    hostPw: '',
     error: '',
     code: '',
     form: { handle: '', side: '', nick: '', team: '', ageBand: '', year: '', intro: '', pin: '' },
@@ -608,28 +609,24 @@ async function boot() {
     return;
   }
 
-  if (hostParam !== null) {
-    if (hostParam === '' || hostParam === '1' || hostParam === 'true') {
-      S.entry.step = 'host';
-      render();
-      return;
-    }
-    if (hostParam === HOST_PIN) {
-      login({ role: 'host' });
-      toast('사회자로 입장했어요 🎤');
+  if (hostParam !== null || hash === 'host') {
+    // 주소의 ?host= 값으로는 절대 자동 입장하지 않아요 — 값과 무관하게 비밀번호 입력 화면만 띄우고 주소창은 정리해요
+    stripHostParams();
+    setHostPrompt(true);
+    if (loadHostAuth()) {
+      login({ role: 'host' }, { silent: true });
       return;
     }
     S.entry.step = 'host';
-    S.entry.error = '사회자 비밀번호가 달라요';
+    S.entry.error = '';
+    startHostLockTimer();
     render();
+    focusHostPin();
     return;
   }
 
-  if (hash === 'host') {
-    S.entry.step = 'host';
-    render();
-    return;
-  }
+  // 응원단(방청객) 전용 링크 ?watch=1 이 최우선 — 사회자 화면을 열었던 탭이어도 응원단 입장 링크는 응원단으로 열려요
+  if (params.has('watch')) { setHostPrompt(false); stopHostLockTimer(); }
 
   // 응원단(방청객) 전용 링크: ?live=1&watch=1 또는 ?watch=1
   // 닉네임만 있으면 PIN·신청서 없이 바로 들어와요 (이 기기에 기억)
@@ -654,6 +651,23 @@ async function boot() {
       ageBand: prof ? prof.ageBand || 'none' : 'none',
     };
     render();
+    return;
+  }
+
+  // 이 탭에서 사회자 인증을 마쳤다면 새로고침해도 사회자 화면을 유지해요 (탭을 닫으면 사라져요)
+  if (loadHostAuth()) {
+    login({ role: 'host' }, { silent: true });
+    return;
+  }
+
+  // 사회자 화면에서 나간 뒤 새로고침해도 다시 비밀번호를 묻도록, 이 탭에서 사회자 화면을 열었던 흔적만 남겨요
+  // (?live=1 / ?join=1 / ?watch=1 같은 입장 링크가 있으면 그 링크를 우선해요)
+  if (hasHostPrompt() && !params.has('live') && !params.has('join') && !params.has('watch')) {
+    S.entry.step = 'host';
+    S.entry.error = '';
+    startHostLockTimer();
+    render();
+    focusHostPin();
     return;
   }
 
@@ -708,7 +722,14 @@ function validMe(me) {
 function loadMe() {
   try {
     const raw = sessionStorage.getItem('ls.s9.me') || localStorage.getItem('ls.s9.me');
-    return raw ? JSON.parse(raw) : null;
+    const me = raw ? JSON.parse(raw) : null;
+    if (me && me.role === 'host') {
+      // 사회자 세션은 이 탭의 인증 토큰(sessionStorage)으로만 인정해요 — 예전 버전이 남긴 흔적은 지워요
+      localStorage.removeItem('ls.s9.me');
+      sessionStorage.removeItem('ls.s9.me');
+      return null;
+    }
+    return me;
   } catch (_) {
     return null;
   }
@@ -716,6 +737,13 @@ function loadMe() {
 
 function saveMe(me) {
   try {
+    if (me && me.role === 'host') {
+      // 사회자 인증은 이 탭에서만 유지 — localStorage 에는 절대 저장하지 않아요
+      localStorage.removeItem('ls.s9.me');
+      sessionStorage.removeItem('ls.s9.me');
+      if (HOST_AUTH_TOKEN) sessionStorage.setItem(HOST_AUTH_KEY, HOST_AUTH_TOKEN);
+      return;
+    }
     sessionStorage.setItem('ls.s9.me', JSON.stringify(me));
     localStorage.setItem('ls.s9.me', JSON.stringify(me));
   } catch (_) {}
@@ -725,6 +753,23 @@ function clearMe() {
   try {
     sessionStorage.removeItem('ls.s9.me');
     localStorage.removeItem('ls.s9.me');
+    sessionStorage.removeItem(HOST_AUTH_KEY);
+  } catch (_) {}
+}
+
+/** 사회자 화면 주소에 붙은 ?host= / #host 흔적을 주소창에서 지워요 (?demo=1 만 남김) */
+function stripHostParams() {
+  try {
+    const params = new URLSearchParams(location.search);
+    params.delete('host');
+    params.delete('live');
+    params.delete('join');
+    let keep = '';
+    if (params.has('demo')) keep = '?demo=1';
+    const cleanHash = (location.hash || '').replace('#host', '');
+    if (location.search || location.hash) {
+      history.replaceState(null, '', location.pathname + keep + cleanHash);
+    }
   } catch (_) {}
 }
 
@@ -793,6 +838,9 @@ function login(me, opts = {}) {
       history.replaceState(null, '', location.pathname + keep + location.hash.replace('#host', ''));
     }
   } catch (_) {}
+  stopHostLockTimer();
+  if (me.role === 'host') setHostPrompt(true);
+  else setHostPrompt(false);
   S.tab = me.role === 'host' ? 'control' : 'lounge';
   S.hostTab = 'control';
   bumpNav();
@@ -830,6 +878,7 @@ function logout() {
     return;
   }
   const wasPid = S.me && S.me.role === 'participant' ? S.me.pid : null;
+  const wasHost = S.me && S.me.role === 'host';
   stopPresence();
   unsubAll();
   if (wasPid) {
@@ -846,10 +895,18 @@ function logout() {
   closePhoto();
   S.entry = freshEntry();
   clearMe();
+  if (wasHost) {
+    // 사회자 화면 나가기 — 세션 인증 토큰을 지우고 다시 비밀번호 입력 화면으로 돌아가요
+    stopHostLockTimer();
+    S.entry.step = 'host';
+    setHostPrompt(true);
+    startHostLockTimer();
+  }
   bumpNav();
   clearScrollIntents();
   closeModal();
   render();
+  if (wasHost) focusHostPin();
 }
 
 function logoutWithNotice(message) {
@@ -1468,7 +1525,7 @@ function entryScreen() {
 function startScreen(modeBadge) {
   return `<div class="entry">
     <div class="hero-photo"><img src="assets/hero.jpg" alt="사랑의 스튜디오 무대"></div>
-    <p class="entry-kicker">1990년대 감성 소개팅 쇼 · <b>9기</b></p>
+    <p class="entry-kicker">90년대 감성 소개팅 쇼 · <b>9기</b></p>
     <h1 class="logo">사랑의<br><em>스튜디오</em></h1>
     <p class="entry-sub">9기는 사회자 수락 후 보내드린 개인 링크로 입장해요<br>닉네임 옆 <b>색</b>으로 성별을 알아봐요</p>
     ${genderLegend()}
@@ -1590,7 +1647,8 @@ function watchJoinScreen(modeBadge) {
 
 function hostPinScreen() {
   const e = S.entry;
-  const value = e.hostPin || '';
+  const lockLeft = hostLockRemaining();
+  const locked = lockLeft > 0;
   return `<div class="entry">
     <div class="entry-bar">
       <button class="icon-btn" data-act="entry-back" aria-label="뒤로">←</button>
@@ -1598,19 +1656,19 @@ function hostPinScreen() {
       <span class="spacer"></span>
     </div>
     <p class="pin-guide">사회자 비밀번호를 입력해 주세요</p>
-    <div class="pin-dots ${e.error ? 'shake' : ''}">
-      ${[0, 1, 2, 3].map((i) => `<span class="dot ${value.length > i ? 'on' : ''}"></span>`).join('')}
-    </div>
-    ${e.error ? `<p class="pin-error">${esc(e.error)}</p>` : '<p class="pin-error"></p>'}
-    <div class="pinpad">
-      ${[1, 2, 3, 4, 5, 6, 7, 8, 9]
-        .map((n) => `<button class="key" data-act="pin-key" data-key="${n}">${n}</button>`)
-        .join('')}
-      <button class="key fn" data-act="pin-key" data-key="del">⌫</button>
-      <button class="key" data-act="pin-key" data-key="0">0</button>
-      <button class="key fn" data-act="pin-key" data-key="ok">✓</button>
-    </div>
-    <p class="entry-foot"><span>사회자 링크: 주소 뒤에 ?host=1990</span></p>
+    <form class="ticket" data-form="host-pin" novalidate>
+      <input id="hostPinInput" class="text-input" type="password" name="hostPin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="사회자 비밀번호" aria-label="사회자 비밀번호" value="${esc(locked ? '' : e.hostPw || '')}" ${locked ? 'disabled' : ''}>
+      ${
+        locked
+          ? `<p class="pin-error">🔒 비밀번호를 ${HOST_MAX_FAILS}번 잘못 입력했어요. ${lockLeft}초 뒤에 다시 시도해 주세요</p>`
+          : e.error
+          ? `<p class="pin-error">${esc(e.error)}</p>`
+          : '<p class="pin-error"></p>'
+      }
+      <button class="btn primary block" type="submit" ${locked ? 'disabled' : ''}>${
+        locked ? `🔒 ${lockLeft}초 후 다시 시도` : '🎤 사회자로 입장'
+      }</button>
+    </form>
   </div>`;
 }
 
@@ -3453,6 +3511,8 @@ function wireEvents() {
       S.entry.watch.handle = el.value;
     } else if (el.id === 'wNick') {
       S.entry.watch.nick = el.value;
+    } else if (el.id === 'hostPinInput') {
+      S.entry.hostPw = el.value;
     }
   });
 
@@ -3583,9 +3643,12 @@ function handleAction(act, el, e) {
       break;
     case 'entry-go-host':
       S.entry.step = 'host';
-      S.entry.hostPin = '';
+      S.entry.hostPw = '';
       S.entry.error = '';
+      setHostPrompt(true);
+      startHostLockTimer();
       render();
+      focusHostPin();
       break;
     case 'entry-go-recover':
       S.entry.step = 'recover';
@@ -3646,8 +3709,10 @@ function handleAction(act, el, e) {
     case 'entry-back':
       S.entry.step = 'start';
       S.entry.error = '';
-      S.entry.hostPin = '';
+      S.entry.hostPw = '';
       S.entry.code = '';
+      setHostPrompt(false);
+      stopHostLockTimer();
       render();
       break;
     case 'join-side':
@@ -3665,9 +3730,6 @@ function handleAction(act, el, e) {
       S.entry.form.team = normalizeTeam(el.dataset.team);
       S.entry.error = '';
       render();
-      break;
-    case 'pin-key':
-      pressPin(el.dataset.key);
       break;
 
     /* 이전 대화 더 보기 — 200건씩 더 펼치고 보던 위치 유지 */
@@ -3980,41 +4042,170 @@ function handleAction(act, el, e) {
   }
 }
 
-function pressPin(key) {
-  if (S.entry.step !== 'host') return;
-  let value = S.entry.hostPin || '';
-  if (key === 'del') {
-    S.entry.hostPin = value.slice(0, -1);
-    S.entry.error = '';
-    render();
-    return;
-  }
-  if (key === 'ok') {
-    submitPin();
-    return;
-  }
-  if (!/^\d$/.test(key)) return;
-  if (value.length >= 4) return;
-  S.entry.hostPin = value + key;
-  S.entry.error = '';
-  if (S.entry.hostPin.length === 4) {
-    render();
-    setTimeout(submitPin, 120);
-    return;
-  }
-  render();
+/* ---------------- 사회자 비밀번호 확인 ----------------
+   · 평문 비밀번호는 어디에도 저장하지 않고, config.js 의 s9 기수 고유 솔트 + SHA-256 해시로만 확인해요
+   · 인증 토큰은 이 탭의 sessionStorage 에만 둬요 (탭을 닫거나 '사회자 화면 나가기'를 누르면 사라짐)
+   · 5회 연속 틀리면 30초 동안 입력을 막아요 (sessionStorage 에 남겨 새로고침으로도 우회되지 않아요) */
+
+const HOST_AUTH_KEY = 'ls.s9.hostAuth';
+const HOST_PROMPT_KEY = 'ls.s9.hostPrompt';
+const HOST_LOCK_KEY = 'ls.s9.hostLock';
+const HOST_AUTH_TOKEN = String(HOST_PIN_HASH || '').slice(0, 16);
+const HOST_MAX_FAILS = 5;
+const HOST_LOCK_MS = 30000;
+let hostLockTimer = null;
+
+function setHostPrompt(on) {
+  try {
+    if (on) sessionStorage.setItem(HOST_PROMPT_KEY, '1');
+    else sessionStorage.removeItem(HOST_PROMPT_KEY);
+  } catch (_) {}
 }
 
-function submitPin() {
+function hasHostPrompt() {
+  try {
+    return sessionStorage.getItem(HOST_PROMPT_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function loadHostAuth() {
+  try {
+    const token = sessionStorage.getItem(HOST_AUTH_KEY) || '';
+    return !!HOST_AUTH_TOKEN && token === HOST_AUTH_TOKEN;
+  } catch (_) {
+    return false;
+  }
+}
+
+function hostLockState() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(HOST_LOCK_KEY) || 'null');
+    if (v && typeof v === 'object') return { fails: Number(v.fails) || 0, until: Number(v.until) || 0 };
+  } catch (_) {}
+  return { fails: 0, until: 0 };
+}
+
+function saveHostLock(v) {
+  try {
+    sessionStorage.setItem(HOST_LOCK_KEY, JSON.stringify(v));
+  } catch (_) {}
+}
+
+function hostLockRemaining() {
+  const st = hostLockState();
+  return Math.max(0, Math.ceil((st.until - Date.now()) / 1000));
+}
+
+function stopHostLockTimer() {
+  if (hostLockTimer) clearInterval(hostLockTimer);
+  hostLockTimer = null;
+}
+
+function startHostLockTimer() {
+  stopHostLockTimer();
+  if (hostLockRemaining() <= 0) return;
+  hostLockTimer = setInterval(() => {
+    if (S.entry.step !== 'host') {
+      stopHostLockTimer();
+      return;
+    }
+    if (hostLockRemaining() <= 0) {
+      stopHostLockTimer();
+      saveHostLock({ fails: 0, until: 0 });
+      S.entry.error = '';
+      render();
+      focusHostPin();
+      toast('이제 비밀번호를 다시 입력할 수 있어요');
+      return;
+    }
+    render();
+  }, 1000);
+}
+
+async function hashHostPassword(input) {
+  const data = new TextEncoder().encode(`${HOST_PIN_SALT}:${input}`);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function focusHostPin() {
+  setTimeout(() => {
+    const el = document.getElementById('hostPinInput');
+    if (el && S.entry.step === 'host' && !el.disabled) {
+      try {
+        el.focus({ preventScroll: true });
+      } catch (_) {}
+    }
+  }, 0);
+}
+
+async function submitHostPin() {
   if (S.entry.step !== 'host') return;
-  if (S.entry.hostPin === HOST_PIN) {
+  if (hostLockRemaining() > 0) {
+    startHostLockTimer();
+    render();
+    return;
+  }
+  // 잠금 시간이 지났으면 실패 횟수 초기화
+  const prev = hostLockState();
+  if (prev.until && prev.until <= Date.now()) saveHostLock({ fails: 0, until: 0 });
+
+  const inputEl = document.getElementById('hostPinInput');
+  const value = String((inputEl ? inputEl.value : S.entry.hostPw) || '');
+  if (!value) {
+    S.entry.error = '비밀번호를 입력해 주세요';
+    if (inputEl) inputEl.blur();
+    render();
+    focusHostPin();
+    return;
+  }
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    S.entry.error = '지금 주소에서는 비밀번호를 확인할 수 없어요. https 주소로 다시 열어 주세요.';
+    if (inputEl) inputEl.blur();
+    render();
+    return;
+  }
+
+  let ok = false;
+  try {
+    ok = (await hashHostPassword(value)) === HOST_PIN_HASH;
+  } catch (_) {
+    ok = false;
+  }
+
+  if (ok) {
+    saveHostLock({ fails: 0, until: 0 });
+    stopHostLockTimer();
+    S.entry.hostPw = '';
+    S.entry.error = '';
+    if (inputEl) inputEl.blur();
     login({ role: 'host' });
     toast('사회자로 입장했어요 🎤');
-  } else {
-    S.entry.error = '비밀번호가 달라요';
-    S.entry.hostPin = '';
-    render();
+    return;
   }
+
+  const st = hostLockState();
+  const fails = (st.until && st.until <= Date.now() ? 0 : st.fails) + 1;
+  S.entry.hostPw = '';
+  if (inputEl) inputEl.value = '';
+  if (fails >= HOST_MAX_FAILS) {
+    saveHostLock({ fails: HOST_MAX_FAILS, until: Date.now() + HOST_LOCK_MS });
+    S.entry.error = `비밀번호를 ${HOST_MAX_FAILS}번 잘못 입력했어요. ${Math.ceil(HOST_LOCK_MS / 1000)}초 뒤에 다시 시도해 주세요`;
+    if (inputEl) inputEl.blur();
+    render();
+    startHostLockTimer();
+    toast(`🔒 ${Math.ceil(HOST_LOCK_MS / 1000)}초 동안 다시 시도할 수 없어요`);
+    return;
+  }
+  saveHostLock({ fails, until: 0 });
+  S.entry.error = `비밀번호가 달라요 (${fails}/${HOST_MAX_FAILS})`;
+  if (inputEl) inputEl.blur();
+  render();
+  focusHostPin();
 }
 
 function closeChat() {
@@ -4146,6 +4337,10 @@ function submitRecover() {
 /* ---------------- 보내기 ---------------- */
 
 async function handleSubmit(kind, form) {
+  if (kind === 'host-pin') {
+    await submitHostPin();
+    return;
+  }
   if (kind === 'join') {
     // 현장 직접 입장 폼은 닫혔어요 — 신청서 + 사회자 수락(승인 코드)으로만 입장
     S.entry.step = 'recover';

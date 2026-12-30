@@ -11,3 +11,8 @@ window.FIREBASE_CONFIG = {
   messagingSenderId: "707373996725",
   appId: "1:707373996725:web:efba4feddaafaff60dbcfc"
 };
+
+
+/* 사회자 비밀번호 확인용 — 10기 고유 솔트 + SHA-256 해시 (평문 비밀번호는 저장하지 않아요) */
+window.hostPinSalt = "756d14bd648c34de295957b8caf76549";
+window.hostPinHash = "9ac5122164b895a0723eb24016e6e9f4bd16d4036e955ba4fbfd57e77a3104fe";

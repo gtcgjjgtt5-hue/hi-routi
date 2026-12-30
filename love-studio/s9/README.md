@@ -12,8 +12,14 @@ Firebase 경로는 `studio_s9/` 만 읽고 씁니다. 이전 기수의 데이터
 | 9기 방 입장 안내 (바로 입장 불가 · 신청서·승인 코드 화면) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s9/?live=1` |
 | 9기 방 입장 (사회자 수락 후 받은 개인 초대 링크) | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s9/?live=1&code=w3-8241` |
 | 🍿 응원단(방청객) 창 — 응원단 전용방(연민트) + 선수단 본채팅방 읽기 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s9/?live=1&watch=1` |
-| 사회자 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s9/?live=1&host=1990` (비밀번호 `1990`) |
+| 사회자 | `https://gtcgjjgtt5-hue.github.io/hi-routi/love-studio/s9/?live=1&host=1` (별도 보관한 사회자 비밀번호를 화면에서 직접 입력 · 주소의 `host` 값만으로는 입장되지 않아요) |
 | 체험 모드 (이 기기에서만) | 위 주소 뒤에 `?demo=1` (예: `?live=1&demo=1`) |
+
+
+### 🔐 사회자 화면 잠금
+- 사회자 화면은 주소의 `?host=1` 값만으로는 열리지 않고, **별도로 보관한 사회자 비밀번호**를 화면에 입력해야 열려요.
+- 비밀번호는 기수마다 다른 랜덤 값이고, 저장소에는 평문 대신 기수 고유 솔트 + SHA-256 해시(`js/config.js` 의 `hostPinSalt` · `hostPinHash`)만 있어요.
+- 5회 연속 틀리면 30초 동안 입력이 잠겨요. 인증은 그 탭의 sessionStorage 에만 유지되고, 탭을 닫거나 `사회자 화면 나가기` 를 누르면 바로 사라져요.
 
 개인 초대 코드는 `번호-PIN` 형식입니다 (`w3-8241` = 여자 3호, PIN 8241).
 

@@ -16,9 +16,11 @@ export const APP_TITLE = '사랑의 스튜디오';
 export const SEASON_NO = 10;
 export const SEASON_NAME = '10기';
 export const SEASON_LABEL = '10기';
-export const SEASON_HINT = '1990년대 감성 소개팅 쇼';
+export const SEASON_HINT = '90년대 감성 소개팅 쇼';
 
-export const HOST_PIN = '1990'; // 사회자 입장 비밀번호
+/* 사회자 비밀번호 — 평문은 저장하지 않아요 (config.js 의 hostPinSalt · hostPinHash 로만 확인) */
+export const HOST_PIN_SALT = (typeof window !== 'undefined' && window.hostPinSalt) || '';
+export const HOST_PIN_HASH = (typeof window !== 'undefined' && window.hostPinHash) || '';
 export const MAX_MSG = 300;
 export const LOUNGE_MAX = 2000; // 라운지 입력 — 긴 목록도 붙여넣을 수 있게
 export const ANN_MAX = 3000; // 전체 공지(방송)
