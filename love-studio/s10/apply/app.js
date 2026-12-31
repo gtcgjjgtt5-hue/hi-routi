@@ -164,19 +164,12 @@ function renderForm() {
     <section class="apply-card">
       <div class="apply-card-head"><span class="num">1</span><h2>기본 정보</h2><span class="opt">필수 항목</span></div>
 
-      <div class="apply-gate-note" role="note">
-        <b>🛡️ 10기는 사회자 수락 승인제예요</b>
-        <p>신청서를 보내면 <b>사회자가 확인한 뒤 수락</b>한 분에게만 번호(남자 N호·여자 N호)·입장 코드·개인 링크를 보내드려요</p>
-      </div>
-
       <div class="follow-note" role="note">
-        <b>💗 @bnvs_6bin 팔로우 해주셔야 개인 링크를 전달받을 수 있습니다</b>
-        <p>스레드에서 <b>@bnvs_6bin</b>을 팔로우한 뒤 아래에서 <b>네</b> 또는 <b>예</b>를 골라 주세요</p>
+        <b>💗 @bnvs_6bin 팔로우 해주셔야 개인 링크를 전달 받을 수 있습니다.</b>
         <a class="follow-link" href="https://www.threads.net/@bnvs_6bin" target="_blank" rel="noopener noreferrer">@bnvs_6bin 팔로우하러 가기 →</a>
       </div>
 
-      <div class="field">
-        <div class="field-label">@bnvs_6bin 팔로우 하셨나요? <span class="req">필수</span></div>
+      <div class="field follow-field" aria-label="@bnvs_6bin 팔로우 확인">
         ${followChoices('')}
         <div class="field-msg" id="msg-follow"></div>
       </div>

@@ -953,7 +953,7 @@ body.apply-body {
 }
 
 .follow-note {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   padding: 11px 13px 12px;
   border: 1.5px solid #f3a9c2;
   border-radius: 14px;
@@ -977,7 +977,7 @@ body.apply-body {
 }
 .follow-link {
   display: inline-block;
-  margin-top: 8px;
+  margin-top: 6px;
   padding: 6px 11px;
   border: 1.5px solid rgba(199, 65, 111, 0.35);
   border-radius: 999px;
@@ -992,6 +992,9 @@ body.apply-body {
   transform: translateY(1px);
 }
 
+.follow-field {
+  margin-bottom: 13px;
+}
 .follow-choice-row .follow-choice span {
   padding: 12px 6px;
   font-size: 15px;
