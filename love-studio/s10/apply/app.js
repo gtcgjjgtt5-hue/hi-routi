@@ -183,13 +183,6 @@ function renderForm() {
       </div>
 
       <div class="field">
-        <label for="f-nick">방에서 보일 닉네임 <span class="opt-inline">선택</span></label>
-        <input class="apply-input" id="f-nick" name="nick" type="text" maxlength="10" autocomplete="off"
-          placeholder="예: 말국 (비우면 남자 1호처럼 번호로 보여요)">
-        <div class="field-msg">채팅에는 남자 N호·여자 N호로만 보여요 · 비워도 괜찮아요</div>
-      </div>
-
-      <div class="field">
         <div class="field-label">성별 <span class="req">필수</span></div>
         ${choices('side', [
           { value: 'm', label: '🩵 남자', cls: 'blue' },
@@ -344,7 +337,8 @@ function readForm() {
   return {
     follow: get('follow'),
     handle: normalizeHandle(get('handle')),
-    nick: get('nick').slice(0, 10),
+    // 방에서 보일 닉네임 입력 칸 없음 — 채팅에는 남자 N호·여자 N호로만 보여요 (스키마 호환용 빈 값)
+    nick: '',
     side: get('side'),
     team: get('team'),
     ageBand: get('ageBand'),
