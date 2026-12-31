@@ -170,6 +170,7 @@ function renderForm() {
       </div>
 
       <div class="field follow-field" aria-label="@bnvs_6bin 팔로우 확인">
+        <div class="field-label">팔로우 하셨나요? <span class="req">필수</span></div>
         ${followChoices('')}
         <div class="field-msg" id="msg-follow"></div>
       </div>
