@@ -34,6 +34,8 @@ const PENDING_MSG = '신청서가 접수됐어요! 사회자가 확인 후 수�
 const HANDLE_MSG = '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 사회자가 확인한 뒤 수락해요';
 const TEAM_MSG = '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요';
 const AGE_MSG = '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드';
+const FOLLOW_MSG = '네 또는 예를 골라 주세요 · @bnvs_6bin 팔로우를 확인해 주셔야 개인 링크를 보내드려요';
+const FOLLOW_DONE_MSG = '💗 @bnvs_6bin 팔로우 확인 완료';
 
 /** 신청서 상태 — 대기(pending) · 수락(assigned) · 제외(rejected) */
 function appStatusOf(a) {
@@ -121,6 +123,21 @@ function ageChoices(checked) {
   </div>`;
 }
 
+/* 10기 — @bnvs_6bin 팔로우 확인 (네 / 예 둘 중 하나 필수) */
+function followChoices(checked) {
+  return `<div class="choice-row two follow-choice-row">
+    ${['네', '예']
+      .map(
+        (v) =>
+          `<label class="choice follow-choice">
+            <input type="radio" name="follow" value="${v}"${checked === v ? ' checked' : ''}>
+            <span>${v}</span>
+          </label>`
+      )
+      .join('')}
+  </div>`;
+}
+
 function teamChoices(checked) {
   return `<div class="team-choice-row">
     ${TEAMS.map(
@@ -150,6 +167,18 @@ function renderForm() {
       <div class="apply-gate-note" role="note">
         <b>🛡️ 10기는 사회자 수락 승인제예요</b>
         <p>신청서를 보내면 <b>사회자가 확인한 뒤 수락</b>한 분에게만 번호(남자 N호·여자 N호)·입장 코드·개인 링크를 보내드려요</p>
+      </div>
+
+      <div class="follow-note" role="note">
+        <b>💗 @bnvs_6bin 팔로우 해주셔야 개인 링크를 전달받을 수 있습니다</b>
+        <p>스레드에서 <b>@bnvs_6bin</b>을 팔로우한 뒤 아래에서 <b>네</b> 또는 <b>예</b>를 골라 주세요</p>
+        <a class="follow-link" href="https://www.threads.net/@bnvs_6bin" target="_blank" rel="noopener noreferrer">@bnvs_6bin 팔로우하러 가기 →</a>
+      </div>
+
+      <div class="field">
+        <div class="field-label">@bnvs_6bin 팔로우 하셨나요? <span class="req">필수</span></div>
+        ${followChoices('')}
+        <div class="field-msg" id="msg-follow"></div>
       </div>
 
       <div class="field">
@@ -261,6 +290,12 @@ function bindForm() {
       updateYearPreview();
     });
   });
+  form.querySelectorAll('input[name="follow"]').forEach((el) => {
+    el.addEventListener('change', () => {
+      form.querySelectorAll('.follow-choice').forEach((x) => x.classList.remove('invalid'));
+      setMsg('follow', FOLLOW_DONE_MSG, 'ok');
+    });
+  });
 
   updateYearPreview();
 }
@@ -313,6 +348,7 @@ function readForm() {
   const get = (k) => String(data.get(k) == null ? '' : data.get(k)).trim();
   const yearRaw = get('year');
   return {
+    follow: get('follow'),
     handle: normalizeHandle(get('handle')),
     nick: get('nick').slice(0, 10),
     side: get('side'),
@@ -339,10 +375,17 @@ function validate(v) {
       setMsg('team', msg);
       return;
     }
+    if (key === 'follow') {
+      form.querySelectorAll('.follow-choice').forEach((x) => x.classList.add('invalid'));
+      setMsg('follow', msg);
+      return;
+    }
     const input = $(`#f-${key}`);
     if (input) input.classList.add('invalid');
     setMsg(key, msg);
   };
+
+  if (v.follow !== '네' && v.follow !== '예') mark('follow', FOLLOW_MSG);
 
   if (!v.handle) mark('handle', '스레드 아이디를 적어 주세요');
   else if (!isValidHandle(v.handle)) mark('handle', '아이디는 영문·숫자·밑줄(_)·마침표(.)만 쓸 수 있어요');
@@ -368,7 +411,7 @@ async function onSubmit(e) {
 
   const form = $('#applyForm');
   form.querySelectorAll('.invalid').forEach((el) => el.classList.remove('invalid'));
-  ['handle', 'side', 'team', 'age', 'year', 'region'].forEach((k) =>
+  ['follow', 'handle', 'side', 'team', 'age', 'year', 'region'].forEach((k) =>
     setMsg(k, k === 'handle' ? HANDLE_MSG : k === 'team' ? TEAM_MSG : k === 'age' ? AGE_MSG : '')
   );
 
@@ -376,7 +419,7 @@ async function onSubmit(e) {
   const errors = validate(raw);
   if (errors.length) {
     showFormError(errors[0]);
-    const first = $('.apply-input.invalid, .age-choice.invalid, .team-choice.invalid');
+    const first = $('.apply-input.invalid, .age-choice.invalid, .team-choice.invalid, .follow-choice.invalid');
     if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
     return;
   }
@@ -417,6 +460,8 @@ async function onSubmit(e) {
     const now = Date.now();
     // 번호·PIN·참가자 레코드는 만들지 않고, 대기(pending) 신청서로만 저장합니다
     const record = {
+      followBnvs: raw.follow, // '네' | '예' — @bnvs_6bin 팔로우 확인
+      followConfirmed: true,
       handle: raw.handle,
       nick: raw.nick,
       side: raw.side,
@@ -527,6 +572,7 @@ function renderDone(rec) {
 
     <div class="done-summary">
       <div class="done-row"><span>스레드 아이디</span><b>@${esc(rec.handle)}</b></div>
+      ${rec.followBnvs ? `<div class="done-row"><span>@bnvs_6bin 팔로우</span><b>💗 ${esc(rec.followBnvs)}</b></div>` : ''}
       <div class="done-row"><span>성별 · 나이대</span><b>${esc(sideLabelOf(side))} · ${esc(bandLabel)}${rec.year ? ` (${esc(String(rec.year).slice(2))}년생)` : ''}</b></div>
       ${teamInfoOf(rec.team) ? `<div class="done-row"><span>응원 구단</span><b>${esc(teamInfoOf(rec.team).name)}</b></div>` : ''}
       ${rec.nick ? `<div class="done-row"><span>닉네임</span><b>${esc(rec.nick)}</b></div>` : ''}
@@ -535,6 +581,6 @@ function renderDone(rec) {
       <div class="done-row"><span>접수 시각</span><b>${esc(stamp)}</b></div>
     </div>
 
-    <p class="done-foot">사회자가 확인한 뒤 수락하면 번호 · PIN · 개인 입장 링크를 보내드려요<br>아직 번호와 PIN은 나오지 않았어요 · 수락되면 스레드 DM으로 알려 드릴게요</p>
+    <p class="done-foot">사회자가 확인한 뒤 수락하면 번호 · PIN · 개인 입장 링크를 보내드려요<br>아직 번호와 PIN은 나오지 않았어요 · 수락되면 스레드 DM으로 알려 드릴게요<br><b>@bnvs_6bin</b> 팔로우를 안 하셨다면 지금 팔로우해 주셔야 개인 링크를 받을 수 있어요</p>
   </section>`;
 }
