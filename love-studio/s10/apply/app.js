@@ -11,8 +11,8 @@
    · 같은 스레드 아이디로 다시 보내면 대기 중 신청서를 업데이트하고,
      이미 수락된 아이디면 '이미 수락됨', 제외된 아이디면 '제외됨'만 안내해요.
    · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
-   · 나이 제한 없음 — 출생연도는 선택, 나이대(20대/30대/40대/50대+)는
-     버튼으로 바로 고를 수 있어요. 어떤 나이도 차단하지 않아요.
+   · 나이 제한 없음 — 출생연도는 필수(4자리, 1940년생부터), 나이대(20대/30대/40대/50대+)는
+     출생연도를 넣으면 자동으로 골라져요. 어떤 나이도 차단하지 않아요.
    · 스레드 아이디는 여기서 받아 Firebase studio_s10/ 에만 저장하고
      공개 저장소(data.js 등)에는 넣지 않습니다.
    ============================================================ */
@@ -34,6 +34,7 @@ const PENDING_MSG = '신청서가 접수됐어요! 사회자가 확인 후 수�
 const HANDLE_MSG = '본인 확인용으로만 저장되고 채팅방에는 번호(남자 N호·여자 N호)로만 보여요 · 사회자가 확인한 뒤 수락해요';
 const TEAM_MSG = '고른 구단이 번호(남자 N호·여자 N호) 옆에 표시돼요 · 야구 안 보면 기타를 골라 주세요';
 const AGE_MSG = '닉네임 옆 색으로 표시돼요 · 20대 핑크 · 30대 하늘 · 40대 초록 · 50대+ 골드';
+const YEAR_EMPTY_MSG = '출생 연도를 입력해 주세요 (예: 1995)';
 const FOLLOW_MSG = '네 또는 예를 골라 주세요 · @bnvs_6bin 팔로우를 확인해 주셔야 개인 링크를 보내드려요';
 const FOLLOW_DONE_MSG = '💗 @bnvs_6bin 팔로우 확인 완료';
 
@@ -204,9 +205,9 @@ function renderForm() {
       </div>
 
       <div class="field">
-        <label for="f-year">출생연도 <span class="opt-inline">선택</span></label>
+        <label for="f-year">출생연도 <span class="req">필수</span></label>
         <input class="apply-input" id="f-year" name="year" type="number" inputmode="numeric" min="1940" max="2026"
-          step="1" placeholder="예: 1992 (넣으면 나이대가 자동 선택돼요)">
+          step="1" required aria-required="true" placeholder="예: 1995 (넣으면 나이대가 자동 선택돼요)">
         <div class="year-preview" id="yearPreview">출생연도를 넣으면 나이대를 자동으로 골라 드려요 · 나이 제한은 없어요</div>
         <div class="field-msg" id="msg-year"></div>
       </div>
@@ -382,10 +383,9 @@ function validate(v) {
 
   if (!teamInfoOf(v.team)) mark('team', '응원 구단을 골라 주세요 (KBO 10개 구단 · 야구 안 봄/기타)');
 
-  if (v.year) {
-    if (!validYearNumber(v.year)) mark('year', '출생연도를 다시 확인해 주세요 (1940년생부터)');
-  }
-  if (!v.ageBand && !v.year) mark('age', '나이대를 골라 주세요 (20대 / 30대 / 40대 / 50대+)');
+  if (!v.year) mark('year', YEAR_EMPTY_MSG);
+  else if (!validYearNumber(v.year)) mark('year', '출생연도를 다시 확인해 주세요 (1940년생부터)');
+  if (!v.ageBand && v.year && validYearNumber(v.year)) mark('age', '나이대를 골라 주세요 (20대 / 30대 / 40대 / 50대+)');
 
   if (!v.region) mark('region', '거주 지역을 적어 주세요');
 
