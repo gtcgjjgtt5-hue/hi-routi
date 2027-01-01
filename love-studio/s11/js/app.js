@@ -531,6 +531,24 @@ function freshEntry() {
   };
 }
 
+/* 응원단 화면 상단 안내 박스 접기/펼치기 상태 — 기기 localStorage 에 기억 (기본 접힘) */
+const WATCH_INFO_KEY = 'ls.s11.watchInfoOpen';
+const WATCH_LOUNGE_INFO_KEY = 'ls.s11.watchLoungeInfoOpen';
+
+function loadInfoFlag(key) {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function saveInfoFlag(key, open) {
+  try {
+    localStorage.setItem(key, open ? '1' : '0');
+  } catch (_) {}
+}
+
 const S = {
   ready: false,
   store: null,
@@ -566,6 +584,8 @@ const S = {
   drafts: { lounge: '', chat: '', ann: '', watch: '' },
   watchTab: 'lounge', // 응원단 모바일 전환 탭 (lounge | audience)
   watchNear: { lounge: true, audience: true }, // (호환) 응원단 창 바닥 근처 여부
+  watchInfoOpen: loadInfoFlag(WATCH_INFO_KEY), // 🍿 응원단 전용방 상단 안내 펼침 여부 (기본 접힘)
+  watchLoungeInfoOpen: loadInfoFlag(WATCH_LOUNGE_INFO_KEY), // 📺 선수단 본채팅방 탭 상단 안내·성별 범례 펼침 여부 (기본 접힘)
   pendingImg: null, // 사회자가 라운지에 붙일 사진(압축된 Data URL) — 전송 전 미리보기용
   replyTo: null, // 라운지 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
   replyWatch: null, // 🍿 응원단 창 답장 대상 메시지 { id, from, sender, side, text } — 응원단 입력창 위 취소 바에 표시
@@ -2122,6 +2142,48 @@ function audienceComposer(placeholder, inputId = 'watchInput', cls = '') {
   </form>`;
 }
 
+/** 🍿 응원단 전용방 상단 안내 박스 — 기본은 한 줄 요약(접힘), 누르면 기존 안내·성별 범례를 펼쳐요 */
+function watchAudienceHead(audCount) {
+  const open = !!S.watchInfoOpen;
+  const toggle = `<button class="watch-info-toggle" type="button" data-act="toggle-watch-info" aria-expanded="${open}" aria-controls="watchAudInfo">${open ? '접기 ▴' : '안내 ▾'}</button>`;
+  if (!open) {
+    return `<div class="watch-info-summary">
+      <span class="wis-text">🍿 응원단 창 · <span class="wis-count">${audCount}개</span></span>
+      ${toggle}
+    </div>`;
+  }
+  return `<div class="watch-info-body" id="watchAudInfo">
+    <div class="room-kind-row">
+      <span class="room-kind-badge cheer">🍿 응원단 전용방</span>
+      <span class="room-kind-sub">연한 민트 · 응원단끼리만</span>
+      ${toggle}
+    </div>
+    <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted">${audCount}개</span></div>
+    <p class="pane-note">응원단끼리 편하게 수다 떠는 곳 · 스레드 아이디는 공개되지 않고 <b>닉네임만</b> 보여요</p>
+    ${genderLegend('', true)}
+  </div>`;
+}
+
+/** 📺 선수단 본채팅방(읽기 전용) 탭 상단 안내·성별 범례 — 기본은 한 줄 요약(접힘) */
+function watchLoungeInfo() {
+  const open = !!S.watchLoungeInfoOpen;
+  const toggle = `<button class="watch-info-toggle lounge" type="button" data-act="toggle-watch-lounge-info" aria-expanded="${open}" aria-controls="watchLoungeInfo">${open ? '접기 ▴' : '안내 ▾'}</button>`;
+  if (!open) {
+    return `<div class="watch-info-summary lounge-summary">
+      <span class="wis-text">👀 응원단은 읽기만 해요 · 성별 색 안내</span>
+      ${toggle}
+    </div>`;
+  }
+  return `<div class="watch-info-body" id="watchLoungeInfo">
+    <div class="watch-info-summary lounge-summary">
+      <span class="wis-text">👀 읽기 전용 안내 · 성별 색</span>
+      ${toggle}
+    </div>
+    <p class="pane-note">👀 응원단은 읽기만 해요 · 선수단 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
+    ${genderLegend()}
+  </div>`;
+}
+
 function audienceScreen() {
   const lounge = loungeWindow();
   const msgs = lounge.msgs;
@@ -2144,8 +2206,7 @@ function audienceScreen() {
           <div class="pane-head">
             <div class="room-kind-row"><span class="room-kind-badge lounge">📺 선수단 본채팅방</span><span class="room-kind-sub">읽기 전용</span></div>
             <div class="section-head"><h2>전체 라운지</h2><span class="muted" data-live="watch-online">${onlineCount()}/${ROSTER.length} 접속</span></div>
-            <p class="pane-note">👀 응원단은 읽기만 해요 · 선수단 본채팅방에 글을 쓰거나 투표할 수 없어요</p>
-            ${genderLegend()}
+            <div data-live="watch-lounge-info">${watchLoungeInfo()}</div>
           </div>
           <div class="pane-msgs" data-pane-msgs="lounge" data-live="aud-lounge-msgs">
             ${loadMoreButton(lounge.remain, 'lounge')}
@@ -2154,11 +2215,8 @@ function audienceScreen() {
           ${newMsgDock('lounge')}
         </section>
         <section class="watch-pane pane-audience ${S.watchTab === 'audience' ? 'active' : ''}" aria-label="응원단 전용방">
-          <div class="pane-head">
-            <div class="room-kind-row"><span class="room-kind-badge cheer">🍿 응원단 전용방</span><span class="room-kind-sub">연한 민트 · 응원단끼리만</span></div>
-            <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted" data-live="watch-aud-count">${audMsgs.length}개</span></div>
-            <p class="pane-note">응원단끼리 편하게 수다 떠는 곳 · 스레드 아이디는 공개되지 않고 <b>닉네임만</b> 보여요</p>
-            ${genderLegend('', true)}
+          <div class="pane-head pane-head-watch">
+            <div data-live="watch-aud-head">${watchAudienceHead(audMsgs.length)}</div>
           </div>
           <div class="pane-msgs" data-pane-msgs="audience" data-live="aud-pane-msgs">
             ${loadMoreButton(aud.remain, 'audience')}
@@ -3832,6 +3890,18 @@ function handleAction(act, el, e) {
     case 'watch-side':
       S.entry.watch.side = el.dataset.side === 'w' ? 'w' : 'm';
       S.entry.error = '';
+      render();
+      break;
+    case 'toggle-watch-info':
+      // 응원단 전용방 상단 안내 박스 접기/펼치기 — 기기 localStorage 에 기억
+      S.watchInfoOpen = !S.watchInfoOpen;
+      saveInfoFlag(WATCH_INFO_KEY, S.watchInfoOpen);
+      render();
+      break;
+    case 'toggle-watch-lounge-info':
+      // 선수단 본채팅방(읽기 전용) 탭 상단 안내·성별 범례 접기/펼치기
+      S.watchLoungeInfoOpen = !S.watchLoungeInfoOpen;
+      saveInfoFlag(WATCH_LOUNGE_INFO_KEY, S.watchLoungeInfoOpen);
       render();
       break;
     case 'watch-tab':

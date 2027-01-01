@@ -3227,6 +3227,60 @@ p {
   color: var(--muted);
   margin-bottom: 8px;
 }
+
+/* 응원단 화면 상단 안내 박스 — 기본 접힘(한 줄 요약 바) + 안내 ▾ / 접기 ▴ 토글 */
+.pane-head.pane-head-watch {
+  padding: 7px 14px;
+}
+.watch-info-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+}
+.watch-info-summary .wis-text {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--mint-deep);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.watch-info-summary .wis-count {
+  font-weight: 700;
+  color: #2f7a68;
+}
+.watch-info-summary.lounge-summary .wis-text {
+  font-size: 11px;
+  font-weight: 700;
+  color: #8a5a12;
+}
+.watch-info-toggle {
+  flex: 0 0 auto;
+  border: 1.5px solid var(--mint-line);
+  background: #fff;
+  color: var(--mint-deep);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.watch-info-toggle.lounge {
+  border-color: #f0d49a;
+  background: #fffbee;
+  color: #8a5a12;
+}
+.watch-info-body .room-kind-row .watch-info-toggle {
+  margin-left: auto;
+}
+.watch-info-body .age-legend {
+  margin-bottom: 6px;
+}
 .pane-msgs {
   flex: 1 1 auto;
   min-height: 0;
