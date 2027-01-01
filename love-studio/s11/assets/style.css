@@ -1370,10 +1370,13 @@ p {
   display: none;
 }
 
-/* 라운지 말풍선 안의 사진 */
+/* 라운지 말풍선 안의 사진 — 가로폭을 꽉 채우고, 세로로 긴 카드는 위쪽부터 잘라 미리보기 (탭 → 크게 보기) */
 .msg.has-photo {
   width: 80%;
   max-width: 80%;
+}
+.msg.has-photo .msg-body.msg-photo {
+  width: 100%;
 }
 .msg-body.msg-photo {
   padding: 4px;
@@ -1387,13 +1390,14 @@ p {
   width: 100%;
   height: auto;
   max-height: 400px;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: top center;
   border-radius: 12px;
   background: #fff;
   cursor: zoom-in;
 }
 
-/* 사진 크게 보기 */
+/* 사진 크게 보기 — 화면 가로폭에 맞춰 세로 스크롤, '원본 크기로 보기' 로 1:1 확대 */
 .lightbox {
   position: fixed;
   inset: 0;
@@ -1401,18 +1405,56 @@ p {
   background: rgba(24, 18, 16, 0.9);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 20px;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 12px;
   animation: fadein 0.16s ease-out;
 }
+.lightbox-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  display: flex;
+  align-items: flex-start;
+}
 .lightbox img {
-  max-width: 100%;
-  max-height: 88vh;
+  display: block;
+  flex: 0 0 auto;
+  margin: auto;
+  width: 100%;
+  max-width: 1040px;
+  height: auto;
   border-radius: 10px;
-  object-fit: contain;
   background: #fff;
+}
+.lightbox.zoom img {
+  width: auto;
+  max-width: none;
+  margin: 0 auto;
+}
+.lightbox-bar {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.lightbox-zoom {
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.lightbox-zoom:active {
+  background: rgba(255, 255, 255, 0.28);
 }
 .lightbox-hint {
   font-size: 11.5px;

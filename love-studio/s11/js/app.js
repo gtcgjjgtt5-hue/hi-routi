@@ -4766,16 +4766,17 @@ function scrollToMsg(target) {
 }
 
 /* ---------------- 사회자 라운지 사진 ----------------
-   고른 사진을 브라우저 canvas 로 긴 변 1000px · JPEG 0.78 로 줄여 Data URL 로 만듭니다. */
+   예전에는 '긴 변 1000px' 기준이라 1040×2695 같은 세로 요약 카드가 386×1000 으로 줄어
+   글씨가 뭉개졌어요. 이제는 '가로폭' 기준으로만 줄입니다 — 가로 1240px 이하·세로 8000px
+   이하 원본은 크기를 그대로 두고(1040×2695 → 그대로), 고품질 JPEG(0.95부터)로 압축해
+   Data URL 이 1.3MB(1300×1024자 ≈ 원본 1.0MB) 이하가 되는 첫 결과를 씁니다.
+   그래도 크면 품질을 낮추고, 그래도 크면 가로·세로를 15%씩 줄여 다시 시도합니다. */
 
-const PHOTO_EDGE = 1000;
-const PHOTO_STEPS = [
-  { edge: 1000, quality: 0.78 },
-  { edge: 1000, quality: 0.66 },
-  { edge: 900, quality: 0.6 },
-  { edge: 900, quality: 0.5 },
-];
-const PHOTO_MAX_CHARS = 900 * 1024;
+const PHOTO_MAX_W = 1240;
+const PHOTO_MAX_H = 8000;
+const PHOTO_QUALITIES = [0.95, 0.92, 0.9, 0.86, 0.82, 0.76, 0.7, 0.64];
+const PHOTO_MAX_CHARS = 1300 * 1024;
+const PHOTO_MAX_TRIES = 8;
 
 function loadPhoto(file) {
   return new Promise((resolve, reject) => {
@@ -4797,9 +4798,12 @@ async function compressPhoto(file) {
   const img = await loadPhoto(file);
   const sw = img.naturalWidth || img.width || 1;
   const sh = img.naturalHeight || img.height || 1;
+  let capW = PHOTO_MAX_W;
+  let capH = PHOTO_MAX_H;
   let out = '';
-  for (const step of PHOTO_STEPS) {
-    const scale = Math.min(1, step.edge / Math.max(sw, sh));
+  for (let tries = 0; tries < PHOTO_MAX_TRIES; tries += 1) {
+    // 가로폭 기준으로만 축소 — 세로로 긴 카드도 글씨 크기(가로 해상도)를 지켜요
+    const scale = Math.min(1, capW / sw, capH / sh);
     const w = Math.max(1, Math.round(sw * scale));
     const h = Math.max(1, Math.round(sh * scale));
     const canvas = document.createElement('canvas');
@@ -4810,8 +4814,12 @@ async function compressPhoto(file) {
     ctx.fillRect(0, 0, w, h);
     if ('imageSmoothingQuality' in ctx) ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, w, h);
-    out = canvas.toDataURL('image/jpeg', step.quality);
-    if (out.length <= PHOTO_MAX_CHARS) return out;
+    for (const q of PHOTO_QUALITIES) {
+      out = canvas.toDataURL('image/jpeg', q);
+      if (out.length <= PHOTO_MAX_CHARS) return out;
+    }
+    capW = Math.max(1, Math.round(w * 0.85));
+    capH = Math.max(1, Math.round(h * 0.85));
   }
   return out;
 }
@@ -4840,8 +4848,21 @@ function openPhoto(src) {
   box.className = 'lightbox';
   box.setAttribute('role', 'dialog');
   box.setAttribute('aria-label', '사진 크게 보기');
-  box.innerHTML = `<img src="${src}" alt="라운지 사진 원본"><span class="lightbox-hint">탭하면 닫혀요</span>`;
-  box.addEventListener('click', closePhoto);
+  box.innerHTML = `<div class="lightbox-scroll"><img src="${src}" alt="라운지 사진 원본"></div>
+    <div class="lightbox-bar"><button class="lightbox-zoom" type="button" data-act="photo-zoom" aria-pressed="false">🔍 원본 크기로 보기</button><span class="lightbox-hint">탭하면 닫혀요</span></div>`;
+  box.addEventListener('click', (e) => {
+    const zoomBtn = e.target && e.target.closest ? e.target.closest('[data-act="photo-zoom"]') : null;
+    if (zoomBtn && box.contains(zoomBtn)) {
+      // 세로 카드도 1:1 원본 해상도로 읽을 수 있게 맞춤 ↔ 원본 크기 전환
+      const on = box.classList.toggle('zoom');
+      zoomBtn.setAttribute('aria-pressed', String(on));
+      zoomBtn.textContent = on ? '↩ 화면에 맞추기' : '🔍 원본 크기로 보기';
+      const sc = box.querySelector('.lightbox-scroll');
+      if (sc) sc.scrollTo(0, 0);
+      return;
+    }
+    closePhoto();
+  });
   document.body.appendChild(box);
 }
 
