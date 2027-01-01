@@ -67,7 +67,7 @@ import {
   inviteDmText,
   parseInviteCode,
 } from './data.js?v=13';
-import { createStore, demoTemplate } from './store.js?v=11';
+import { createStore, demoTemplate } from './store.js?v=12';
 import {
   computeMatches,
   firstOnlyMatches,
@@ -528,7 +528,7 @@ function freshEntry() {
     code: '',
     form: { handle: '', side: '', nick: '', team: '', ageBand: '', year: '', intro: '', pin: '' },
     recover: { pid: '', pin: '' },
-    watch: { handle: '', side: '', nick: '', ageBand: 'none' },
+    watch: { handle: '', side: '', nick: '', team: '', ageBand: 'none' },
   };
 }
 
@@ -571,6 +571,7 @@ const S = {
     applications: {},
     audienceApps: {},
     audienceChat: {},
+    audienceTeams: {}, // 응원단 aid → 응원 구단 key (공개 · 팀을 바꾸면 지난 메시지 배지도 함께 바뀜)
     myVote: null,
     dmMine: {},
     dmAll: {},
@@ -604,6 +605,7 @@ const S = {
   loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 120건, 더 보기마다 +120)
   audLimit: PAGE_SIZE, // 응원단 대화 표시 한도 (처음 120건, 더 보기마다 +120)
   rosterTick: 0, // 참가자 명단(번호·팀)이 바뀐 횟수 — 말풍선 캐시·대조 서명에 사용
+  audTeamTick: 0, // 응원단 응원 구단 맵이 바뀐 횟수 — 응원단 말풍선 캐시·대조 서명에 사용
   search: { open: false, kind: 'lounge', q: '', tokens: [], hits: [], idx: -1, listOpen: true, jumped: false }, // 🔍 라운지 검색 상태
   gallery: { open: false, sort: 'new' }, // 🖼️ 사진첩 상태 (new=최신순 · old=오래된순)
   anchor: null, // '더 보기' 클릭 때 보고 있던 위치를 유지하기 위한 스크롤 앵커
@@ -710,16 +712,12 @@ async function boot() {
         side: prof.side || '',
         handle: prof.handle || '',
         ageBand: prof.ageBand || 'none',
+        team: normalizeTeam(prof.team),
       });
       return;
     }
     S.entry.step = 'watch';
-    S.entry.watch = {
-      handle: prof ? prof.handle || '' : '',
-      side: prof ? prof.side || '' : '',
-      nick: prof ? prof.nick || '' : '',
-      ageBand: prof ? prof.ageBand || 'none' : 'none',
-    };
+    S.entry.watch = watchEntryFrom(prof);
     render();
     return;
   }
@@ -864,6 +862,27 @@ function clearWatchProfile() {
     localStorage.removeItem('ls.s11.watch');
   } catch (_) {}
 }
+/* 방청 신청서(watch-apply/)에서 보낸 내용 — 같은 기기로 이어서 들어오면 입장 폼에 미리 채워요 */
+function loadWatchApplyDraft() {
+  try {
+    const v = JSON.parse(localStorage.getItem('ls.s11.watchApply') || 'null');
+    return v && typeof v === 'object' ? v : null;
+  } catch (_) {
+    return null;
+  }
+}
+/** 응원단 입장 폼 초기값 — 저장된 내 응원단 프로필(없으면 방청 신청서 내용)에서 채워요 */
+function watchEntryFrom(prof) {
+  const src = prof || loadWatchApplyDraft();
+  if (!src) return { handle: '', side: '', nick: '', team: '', ageBand: 'none' };
+  return {
+    handle: src.handle || '',
+    side: src.side === 'w' || src.side === 'm' ? src.side : '',
+    nick: src.nick || '',
+    team: normalizeTeam(src.team),
+    ageBand: ['20', '30', '40', '50'].includes(src.ageBand) ? src.ageBand : 'none',
+  };
+}
 function makeAid() {
   return `a-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -887,6 +906,7 @@ function login(me, opts = {}) {
       side: me.side || '',
       handle: me.handle || '',
       ageBand: me.ageBand || 'none',
+      team: normalizeTeam(me.team),
     });
     subscribeFor(me);
     render();
@@ -937,12 +957,7 @@ function logout() {
     const prof = loadWatchProfile();
     S.entry = freshEntry();
     S.entry.step = 'watch';
-    S.entry.watch = {
-      handle: prof ? prof.handle || '' : '',
-      side: prof ? prof.side || '' : '',
-      nick: prof ? prof.nick || '' : '',
-      ageBand: prof ? prof.ageBand || 'none' : 'none',
-    };
+    S.entry.watch = watchEntryFrom(prof);
     bumpNav();
     clearScrollIntents();
     closeModal();
@@ -1048,6 +1063,7 @@ function unsubAll() {
   S.data.applications = {};
   S.data.audienceApps = {};
   S.data.audienceChat = {};
+  S.data.audienceTeams = {};
   S.data.myVote = null;
   S.data.dmMine = {};
   S.data.dmAll = {};
@@ -1125,6 +1141,8 @@ function subscribeFor(me) {
     sub('audience/chat', (v) => {
       S.data.audienceChat = v || {};
     });
+    // 응원단 응원 구단 맵 (aid → 구단 key, 공개 정보) — 팀을 바꾸면 지난 메시지 배지도 함께 바뀌어요
+    sub('audience/teams', onAudienceTeams);
     return;
   }
 
@@ -1151,6 +1169,8 @@ function subscribeFor(me) {
     sub('audience/chat', (v) => {
       S.data.audienceChat = v || {};
     });
+    // 응원단 응원 구단 맵 (aid → 구단 key) — 응원단 말풍선 옆 구단 배지·검색에 사용
+    sub('audience/teams', onAudienceTeams);
     // 방청 신청서 (studio_s11/audience_applications) — 참가자 신청서와 분리
     sub('audience_applications', (v) => {
       S.data.audienceApps = v || {};
@@ -1171,6 +1191,13 @@ function subscribeFor(me) {
       scheduleRender();
     });
   }
+}
+
+
+/** 응원단 응원 구단 맵이 바뀌면 말풍선 캐시·대조 서명을 새로 만들고 화면을 갱신 */
+function onAudienceTeams(v) {
+  S.data.audienceTeams = v && typeof v === 'object' ? v : {};
+  S.audTeamTick = (S.audTeamTick || 0) + 1;
 }
 
 let roomSub = null;
@@ -1429,7 +1456,7 @@ function patchScreen() {
 /** 대조용 서명 — 말풍선은 메시지 id(+명단 세대)만, 나머지 노드는 HTML 그대로 */
 function regionSig(n) {
   if (!n) return '';
-  if (n.dataset && n.dataset.msgId) return `m:${n.dataset.msgId}:${S.rosterTick || 0}`;
+  if (n.dataset && n.dataset.msgId) return `m:${n.dataset.msgId}:${n.dataset.bsig || ''}`;
   return `h:${n.outerHTML}`;
 }
 
@@ -1559,6 +1586,7 @@ function render(opts = {}) {
   if (key !== S.lastKey) {
     resetSearchState();
     closeGallery();
+    closeWatchProfile();
   }
 
   // 같은 구조가 유지되는 화면이면 입력창·composer DOM 을 지키고 부분 갱신
@@ -1763,6 +1791,7 @@ function recoverScreen(modeBadge) {
 function watchJoinScreen(modeBadge) {
   const w = S.entry.watch;
   const key = ['20', '30', '40', '50'].includes(w.ageBand) ? w.ageBand : 'none';
+  const curTeam = normalizeTeam(w.team);
   const pick = (bandKey, label) =>
     `<button type="button" class="age-pick ${key === bandKey ? 'on' : ''}" data-act="watch-age" data-band="${bandKey}" aria-pressed="${key === bandKey}">${esc(label)}</button>`;
   const sexCls = w.side === 'm' || w.side === 'w' ? sexClassFor(w.side) : 'sex-none';
@@ -1793,6 +1822,16 @@ function watchJoinScreen(modeBadge) {
         <input id="wNick" class="text-input" type="text" maxlength="10" placeholder="예: 옆집야구팬" autocomplete="off" value="${esc(w.nick)}">
       </div>
       <div class="jf-row">
+        <span class="jf-label" id="wTeamLabel">응원 구단 <small>선택 · 닉네임 옆에 배지로 보여요</small></span>
+        <div class="team-picks watch-team-picks" role="group" aria-labelledby="wTeamLabel">
+          ${TEAMS.map(
+            (t) =>
+              `<button type="button" class="team-pick ${t.cls} ${curTeam === t.key ? 'on' : ''}" data-act="watch-team" data-team="${esc(t.key)}" aria-pressed="${curTeam === t.key}"><i class="team-dot" aria-hidden="true"></i>${esc(t.short || t.label)}</button>`
+          ).join('')}
+          <button type="button" class="team-pick team-none ${curTeam ? '' : 'on'}" data-act="watch-team" data-team="" aria-pressed="${curTeam ? 'false' : 'true'}">선택 안 함</button>
+        </div>
+      </div>
+      <div class="jf-row">
         <span class="jf-label">나이대 <small>선택 · 안 골라도 돼요</small></span>
         <div class="age-picks watch-age-picks">
           ${AGE_BANDS.map((b) => pick(b.key, b.label)).join('')}
@@ -1800,7 +1839,7 @@ function watchJoinScreen(modeBadge) {
         </div>
         <div class="jf-preview">
           <span class="muted">미리보기</span>
-          <span class="badge age ${sexCls} sm"><i class="age-dot"></i>${esc(w.nick.trim() || (w.side === 'w' ? '방청여 1' : w.side === 'm' ? '방청남 1' : '공개 닉네임'))}</span>
+          <span class="badge age ${sexCls} sm"><i class="age-dot"></i>${esc(w.nick.trim() || (w.side === 'w' ? '방청여 1' : w.side === 'm' ? '방청남 1' : '공개 닉네임'))}</span>${curTeam ? teamBadgeHtml(curTeam) : ''}
           <span class="muted">· ${w.side === 'w' ? '여자 핑크' : w.side === 'm' ? '남자 하늘' : '성별을 골라 주세요'} · 스레드 아이디는 보이지 않아요</span>
         </div>
       </div>
@@ -2167,13 +2206,28 @@ function audienceSexClass(side) {
   return sexClassFor(side === 'm' || side === 'w' ? side : '');
 }
 
-function audienceBadge(m, extra = 'sm') {
-  if (m.from === 'host') return `<span class="badge host ${extra}">🎤 사회자</span>`;
-  return `<span class="badge age ${audienceSexClass(m.side)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '응원단')}</span>`;
+/** 응원단 메시지 → 응원 구단 key.  aid→팀 맵(최신) → 메시지의 team 스냅샷 → 없으면 '' */
+function audienceTeamKey(m) {
+  if (!m || m.from === 'host') return '';
+  const aid = m.from || '';
+  const teams = S.data.audienceTeams || {};
+  const has = !!aid && Object.prototype.hasOwnProperty.call(teams, aid);
+  return normalizeTeam(has ? teams[aid] : m.team);
 }
 
+/** 응원단 닉네임 배지 (+ 닉네임 오른쪽 응원 구단 칩). 구단이 없는 기존 메시지는 칩 없이 그대로 보여요 */
+function audienceBadge(m, extra = 'sm') {
+  if (m.from === 'host') return `<span class="badge host ${extra}">🎤 사회자</span>`;
+  const team = audienceTeamKey(m);
+  const badge = `<span class="badge age ${audienceSexClass(m.side)} ${extra}"><i class="age-dot"></i>${esc(m.nick || '응원단')}</span>`;
+  return team ? `<span class="msg-who">${badge}${teamBadgeHtml(team)}</span>` : badge;
+}
+
+/** 상단 내 응원단 배지 (+ 내 응원 구단 칩) */
 function audienceSelfBadge() {
-  return `<span class="badge age ${audienceSexClass(S.me.side)} sm"><i class="age-dot"></i>${esc(S.me.nick)}</span>`;
+  const team = normalizeTeam(S.me.team);
+  const badge = `<span class="badge age ${audienceSexClass(S.me.side)} sm"><i class="age-dot"></i>${esc(S.me.nick)}</span>`;
+  return team ? `${badge}${teamBadgeHtml(team)}` : badge;
 }
 
 function audienceBubble(m) {
@@ -2187,7 +2241,7 @@ function audienceBubbleRaw(m) {
   // 답장(지정 댓글) — replyTo 가 없는 기존 메시지도 그대로 잘 그려져요
   const quote = m.replyTo ? watchReplyQuote(m.replyTo) : '';
   const who = audienceSenderName(m);
-  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}" data-msg-id="${esc(m.id || '')}">
+  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}" data-msg-id="${esc(m.id || '')}" data-bsig="${S.rosterTick || 0}-${S.audTeamTick || 0}">
     <div class="msg-head">${audienceBadge(m)}</div>
     ${quote}
     <div class="msg-body">${esc(m.text)}</div>
@@ -2294,7 +2348,14 @@ function audienceScreen() {
   return `
     <header class="topbar">
       <div class="brand"><span class="brand-mark">💘</span><span class="brand-name">사랑의 스튜디오</span><span class="season-chip">🎉 ${esc(SEASON_LABEL)}</span></div>
-      <span class="watch-me">${audienceSelfBadge()}<span class="watch-tag">🍿 응원단</span><button class="icon-btn sm" data-act="logout" aria-label="응원단 나가기">✕</button></span>
+      <span class="watch-me" data-live="watch-me">
+        <button class="watch-me-btn" type="button" data-act="open-watch-profile" aria-label="내 응원 프로필 · 응원팀 설정" title="내 응원 프로필 · 응원팀 설정">
+          ${audienceSelfBadge()}
+          ${normalizeTeam(S.me.team) ? '' : '<span class="team-chip team-none team-chip-edit"><i class="team-dot" aria-hidden="true"></i>팀 설정</span>'}
+        </button>
+        <span class="watch-tag">🍿 응원단</span>
+        <button class="icon-btn sm" data-act="logout" aria-label="응원단 나가기">✕</button>
+      </span>
     </header>
     <div class="stage" data-live="stage">${stageHTML()}</div>
     <div class="watch-tabs" role="tablist" aria-label="응원단 화면 전환">
@@ -2351,6 +2412,7 @@ function audienceAppRow(a) {
       <span class="badge age ${cls} sm"><i class="age-dot"></i>${esc(shown)}</span>
       ${side ? `<span class="badge ${side} sm">${side === 'w' ? '여자' : '남자'}</span>` : ''}
       ${a.nick ? `<span class="watch-app-nick">채팅 닉네임 <b>${esc(a.nick)}</b></span>` : ''}
+      ${a.team ? teamBadgeHtml(a.team) : ''}
       <span class="watch-app-age">${esc(label)}</span>
       <span class="watch-app-when">${agoLabel(a.at)}</span>
     </div>
@@ -2465,7 +2527,7 @@ function memoBubble(kind, m, make) {
   const id = m && m.id ? m.id : '';
   if (!id) return make(m);
   const who = S.me ? `${S.me.role}:${S.me.pid || S.me.aid || ''}` : '';
-  const key = `${kind}|${id}|${who}|${S.rosterTick || 0}`;
+  const key = `${kind}|${id}|${who}|${S.rosterTick || 0}|${S.audTeamTick || 0}`;
   let html = bubbleMemo.get(key);
   if (html === undefined) {
     html = make(m);
@@ -2487,7 +2549,7 @@ function msgBubbleRaw(m) {
   // 선수단 음성 메시지 — data:audio/... 만 재생 (응원단 읽기 전용 창에서도 그대로 재생돼요)
   const voice = m.audio ? voiceBubbleHtml(m) : '';
   const quote = m.replyTo ? replyQuote(m.replyTo) : '';
-  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}${img ? ' has-photo' : ''}${voice ? ' has-voice' : ''}" data-msg-id="${esc(m.id)}">
+  return `<div class="msg ${mine ? 'mine' : ''} ${isHost ? 'from-host' : ''}${img ? ' has-photo' : ''}${voice ? ' has-voice' : ''}" data-msg-id="${esc(m.id)}" data-bsig="${S.rosterTick || 0}-${S.audTeamTick || 0}">
     <div class="msg-head">${msgWho(m.pid)}</div>
     ${quote}
     ${m.text ? `<div class="msg-body">${esc(m.text)}</div>` : ''}
@@ -3972,6 +4034,8 @@ function wireEvents() {
     if (e.key === 'Escape') {
       if (document.querySelector('.lightbox')) {
         closePhoto();
+      } else if (watchProfileSheetEl()) {
+        closeWatchProfile();
       } else if (S.gallery.open) {
         closeGallery();
       } else if (S.search.open) {
@@ -4014,12 +4078,7 @@ function handleAction(act, el, e) {
       const prof = loadWatchProfile();
       S.entry.step = 'watch';
       S.entry.error = '';
-      S.entry.watch = {
-        handle: prof ? prof.handle || '' : '',
-        side: prof ? prof.side || '' : '',
-        nick: prof ? prof.nick || '' : '',
-        ageBand: prof ? prof.ageBand || 'none' : 'none',
-      };
+      S.entry.watch = watchEntryFrom(prof);
       render();
       break;
     }
@@ -4032,6 +4091,20 @@ function handleAction(act, el, e) {
       S.entry.watch.side = el.dataset.side === 'w' ? 'w' : 'm';
       S.entry.error = '';
       render();
+      break;
+    case 'watch-team':
+      S.entry.watch.team = normalizeTeam(el.dataset.team);
+      S.entry.error = '';
+      render();
+      break;
+    case 'open-watch-profile':
+      openWatchProfile();
+      break;
+    case 'watch-profile-close':
+      closeWatchProfile();
+      break;
+    case 'watch-set-team':
+      setWatchTeam(el.dataset.team || '');
       break;
     case 'toggle-watch-info':
       // 응원단 전용방 상단 안내 박스 접기/펼치기 — 기기 localStorage 에 기억
@@ -4725,6 +4798,7 @@ async function submitWatch() {
   }
 
   const ageBand = ['20', '30', '40', '50'].includes(w.ageBand) ? w.ageBand : 'none';
+  const team = normalizeTeam(w.team);
   const prof = loadWatchProfile();
   S.registering = true;
   let chat = null;
@@ -4738,9 +4812,13 @@ async function submitWatch() {
   const aid = (prof && prof.aid) || makeAid();
   // 스레드 아이디는 사회자 확인용(비공개)으로만 따로 저장하고, 채팅 메시지·화면에는 절대 넣지 않아요
   try {
-    await S.store.set(`audience/profiles/${aid}`, { handle, side, nick, at: Date.now() });
+    await S.store.set(`audience/profiles/${aid}`, { handle, side, nick, team, at: Date.now() });
   } catch (_) {}
-  const me = { role: 'audience', aid, nick, side, handle, ageBand };
+  // 응원 구단은 공개 맵(aid → 구단 key)에도 저장 — 팀을 바꾸면 지난 메시지 배지까지 함께 바뀌어요
+  try {
+    await S.store.set(`audience/teams/${aid}`, team);
+  } catch (_) {}
+  const me = { role: 'audience', aid, nick, side, handle, ageBand, team };
   S.entry.error = '';
   login(me);
   toast(`🍿 ${nick} 응원단으로 입장했어요`);
@@ -4810,6 +4888,7 @@ async function handleSubmit(kind, form) {
       nick: isHost ? '사회자' : S.me.nick,
       ageBand: isHost ? '' : S.me.ageBand || 'none',
       side: isHost ? '' : S.me.side || '',
+      team: isHost ? '' : normalizeTeam(S.me.team),
       text: wtext,
       at: Date.now(),
     };
@@ -5083,18 +5162,22 @@ function searchScopeInfo() {
 /** 검색용 레코드 — 전체 메시지 배열에서 매번 즉석 계산 (메모리 배열이 원본) */
 function searchEntries(kind) {
   if (kind === 'audience') {
-    return audienceChatAll().map((m) => ({
-      id: m.id,
-      at: m.at || 0,
-      text: String(m.text || ''),
-      hasImg: false,
-      hasVoice: false,
-      img: '',
-      voiceDur: 0,
-      whoHtml: audienceBadge(m, 'sm'),
-      senderNorm: normSearch(`${audienceSenderName(m)} ${m.nick || ''}`),
-      teamNorm: '',
-    }));
+    return audienceChatAll().map((m) => {
+      const t = m.from === 'host' ? null : teamInfoOf(audienceTeamKey(m));
+      const teamText = t ? [t.key, t.label, t.name, t.short || ''].join(' ') : '';
+      return {
+        id: m.id,
+        at: m.at || 0,
+        text: String(m.text || ''),
+        hasImg: false,
+        hasVoice: false,
+        img: '',
+        voiceDur: 0,
+        whoHtml: audienceBadge(m, 'sm'),
+        senderNorm: normSearch(`${audienceSenderName(m)} ${m.nick || ''}`),
+        teamNorm: normSearch(teamText),
+      };
+    });
   }
   return loungeAll().map((m) => {
     const isSystem = m.type === 'system';
@@ -5461,6 +5544,90 @@ function closeGallery() {
   S.gallery.open = false;
   const el = gallerySheetEl();
   if (el) el.remove();
+}
+
+/* ---------------- ⚾ 내 응원 프로필 시트 (응원단 응원 구단 설정·변경) ----------------
+   · 응원단 화면 상단 내 배지(팀 설정 칩)를 누르면 아래에서 올라오는 시트
+   · 구단을 고르면 바로 저장 — audience/teams/{aid}(공개 · aid→구단 key) · audience/profiles/{aid}.team
+     · 이 기기 localStorage(ls.s11.watch) → 새 메시지에는 team 스냅샷도 함께 저장
+   · 화면·검색은 teams 맵(최신) → 메시지 team 순으로 읽어서, 팀을 바꾸면 지난 메시지 배지도 함께 바뀌어요 */
+function watchProfileSheetEl() {
+  return document.querySelector('.wp-sheet');
+}
+
+function watchProfileHTML() {
+  const team = normalizeTeam(S.me.team);
+  const t = team ? teamInfoOf(team) : null;
+  const picks = TEAMS.map(
+    (x) =>
+      `<button type="button" class="team-pick wp-team ${x.cls} ${team === x.key ? 'on' : ''}" data-act="watch-set-team" data-team="${esc(x.key)}" aria-pressed="${team === x.key}"><i class="team-dot" aria-hidden="true"></i>${esc(x.short || x.label)}</button>`
+  ).join('');
+  const none = `<button type="button" class="team-pick wp-team team-none ${team ? '' : 'on'}" data-act="watch-set-team" data-team="" aria-pressed="${team ? 'false' : 'true'}">선택 안 함</button>`;
+  return `<div class="wp-backdrop" data-act="watch-profile-close"></div>
+    <div class="wp-panel" role="dialog" aria-modal="true" aria-label="내 응원 프로필">
+      <div class="wp-head">
+        <div class="wp-title"><span aria-hidden="true">⚾</span><b>내 응원 프로필</b></div>
+        <button class="gallery-x" type="button" data-act="watch-profile-close" aria-label="닫기">✕</button>
+      </div>
+      <div class="wp-me">
+        <span class="badge age ${audienceSexClass(S.me.side)} sm"><i class="age-dot"></i>${esc(S.me.nick)}</span>
+        ${t ? teamBadgeHtml(t) : '<span class="wp-team-none">팀 미설정</span>'}
+      </div>
+      <div class="wp-label">응원 구단 <small>닉네임 옆 배지로 보여요 · 언제든 바꿀 수 있어요</small></div>
+      <div class="team-picks wp-teams">${picks}${none}</div>
+      <p class="wp-note">팀을 고르면 바로 저장되고, 내가 보낸 메시지 옆 배지도 함께 바뀌어요.<br>닉네임·성별을 바꾸려면 ✕ 로 나갔다가 다시 입장해 주세요.</p>
+    </div>`;
+}
+
+function openWatchProfile() {
+  if (!S.me || S.me.role !== 'audience') return;
+  let el = watchProfileSheetEl();
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'wp-sheet';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = watchProfileHTML();
+}
+
+function closeWatchProfile() {
+  const el = watchProfileSheetEl();
+  if (el) el.remove();
+}
+
+/** 응원단 내 응원 구단 저장 — 기기 프로필 + 서버(teams·profiles) + 새 메시지 스냅샷 */
+async function setWatchTeam(raw) {
+  if (!S.me || S.me.role !== 'audience') return;
+  const team = normalizeTeam(raw);
+  const aid = S.me.aid;
+  S.me.team = team;
+  const prof = loadWatchProfile() || {};
+  saveWatchProfile({
+    ...prof,
+    aid,
+    nick: S.me.nick,
+    side: S.me.side || '',
+    handle: S.me.handle || '',
+    ageBand: S.me.ageBand || 'none',
+    team,
+  });
+  // 내 화면은 서버 응답을 기다리지 않고 바로 반영
+  S.data.audienceTeams = { ...(S.data.audienceTeams || {}), [aid]: team };
+  S.audTeamTick = (S.audTeamTick || 0) + 1;
+  closeWatchProfile();
+  render();
+  const info = team ? teamInfoOf(team) : null;
+  toast(info ? `⚾ ${info.label} 응원팀으로 설정했어요` : '응원팀을 비웠어요');
+  try {
+    await S.store.set(`audience/teams/${aid}`, team);
+  } catch (err) {
+    console.error('[11기] 응원단 팀 저장 실패', err);
+    toast('팀 저장에 실패했어요 · 잠시 뒤 다시 시도해 주세요');
+    return;
+  }
+  try {
+    await S.store.update(`audience/profiles/${aid}`, { team });
+  } catch (_) {}
 }
 
 /* ---------------- 선수단 음성 메시지 (15~30초 녹음 → 채팅방 재생) ----------------

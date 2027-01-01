@@ -80,3 +80,13 @@
     grid-template-columns: repeat(3, 1fr);
   }
 }
+
+/* 응원 구단 선택(선택) — '선택 안 함' 칩은 중립색 */
+.team-choice-none {
+  --team-color: #b3a494;
+  --team-soft: #f3ece3;
+  --team-ink: #6b5a50;
+}
+.team-choice-none span {
+  color: #6b5a50;
+}

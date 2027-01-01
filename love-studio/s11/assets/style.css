@@ -5069,3 +5069,144 @@ html.s11-app body.watching .phone {
     animation: none;
   }
 }
+
+/* ============================================================
+   11기 — ⚾ 응원단(방청객) 응원 구단 배지 · 내 응원 프로필 시트
+   · 응원단 말풍선 닉네임 오른쪽 구단 칩(.team-chip 그대로 재사용)
+   · 상단 내 배지(팀 설정 칩) 탭 → 아래에서 올라오는 응원 구단 선택 시트
+   ============================================================ */
+.team-none {
+  --team-color: #b3a494;
+  --team-soft: #f3ece3;
+  --team-ink: #6b5a50;
+}
+.watch-me {
+  min-width: 0;
+}
+.watch-me-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.watch-me-btn:active {
+  transform: scale(0.96);
+}
+.team-chip.team-chip-edit {
+  border: 1px dashed #cdbfae;
+  background: #f6f0e7;
+}
+.watch-team-picks {
+  margin-top: 2px;
+}
+.watch-team-picks .team-pick {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+/* 내 응원 프로필 시트 (사진첩 시트와 같은 아래에서 올라오는 모달) */
+.wp-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.wp-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(24, 18, 16, 0.55);
+  animation: fadein 0.16s ease-out;
+}
+.wp-panel {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  max-height: 84vh;
+  max-height: 84dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background: var(--cream);
+  border-radius: 22px 22px 0 0;
+  border: 1.5px solid #f0dcc8;
+  border-bottom: 0;
+  box-shadow: 0 -14px 34px -12px rgba(24, 18, 16, 0.55);
+  padding: 0 14px calc(14px + env(safe-area-inset-bottom));
+  animation: gallery-up 0.2s ease-out;
+  overflow-y: auto;
+}
+.wp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0 10px;
+  border-bottom: 1.5px dashed var(--line);
+}
+.wp-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.wp-title b {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 17px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+.wp-me {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+.wp-team-none {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: #f3ece3;
+  border: 1px dashed #cdbfae;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.wp-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.wp-label small {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.wp-teams {
+  gap: 6px;
+}
+.wp-teams .team-pick {
+  padding: 9px 11px;
+  font-size: 12.5px;
+}
+.wp-note {
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wp-panel,
+  .wp-backdrop {
+    animation: none;
+  }
+}

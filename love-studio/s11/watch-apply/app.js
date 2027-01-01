@@ -7,13 +7,14 @@
    · 체험: ?demo=1 이면 이 기기(localStorage)에만 저장
    · 스레드 아이디(handle, 필수 · @ 없이 · 본인 확인용 비공개 저장)
      + 성별(side: m/w, 필수) + 채팅방 표시용 새 닉네임(nick, 선택 · 비우면 방청남 N/방청여 N)
+     + 응원 구단(team, 선택 · KBO 10개 구단 + 기타 + 선택 안 함)
      + 나이대(선택) + 한 줄 응원·관전 각오(선택)
    · 스레드 아이디는 사회자 확인용으로만 저장되고 응원단 채팅 화면에는 절대 공개되지 않아요.
    · 비계정·닉네임만 적는 신청은 받지 않아요 (스레드 아이디 검증)
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=11';
-import { AGE_BANDS, ageClassForBand, ageLabelForBand } from '../js/data.js?v=13';
+import { createStore } from '../js/store.js?v=12';
+import { AGE_BANDS, ageClassForBand, ageLabelForBand, TEAMS, teamInfoOf, teamBadgeHtml, normalizeTeam } from '../js/data.js?v=13';
 
 const APPLY_PATH = 'audience_applications'; // store.js ROOT(studio_s11) 아래 경로
 
@@ -24,6 +25,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const MAIN = $('#watchApplyMain');
 
 const HANDLE_HINT = '스레드 아이디는 본인 확인용으로만 저장되고 채팅방엔 절대 공개되지 않아요';
+const TEAM_HINT = '고른 구단은 응원단 채팅방 닉네임 옆에 배지로 보여요 · 안 골라도 괜찮아요';
 
 let store = null;
 let submitting = false;
@@ -120,6 +122,23 @@ function ageChoices(checked) {
   </div>`;
 }
 
+/* 응원 구단 (선택) — KBO 10개 구단 + 기타 + 선택 안 함 (기본값). 스타일은 ../apply/apply.css 재사용 */
+function teamChoices(checked) {
+  const cur = checked || '';
+  const rows = TEAMS.map(
+    (t) =>
+      `<label class="team-choice ${t.cls}">
+        <input type="radio" name="team" value="${esc(t.key)}"${cur === t.key ? ' checked' : ''}>
+        <span><i class="team-dot" aria-hidden="true"></i>${esc(t.short || t.label)}</span>
+      </label>`
+  );
+  rows.push(`<label class="team-choice team-choice-none">
+      <input type="radio" name="team" value=""${cur ? '' : ' checked'}>
+      <span>선택 안 함</span>
+    </label>`);
+  return `<div class="team-choice-row">${rows.join('')}</div>`;
+}
+
 function renderForm() {
   const demoNote =
     store && store.mode === 'demo'
@@ -157,6 +176,12 @@ function renderForm() {
         <input class="apply-input" id="f-nick" name="nick" type="text" maxlength="10" autocomplete="off"
           placeholder="예: 옆집야구팬 (비우면 방청남 1 / 방청여 1)">
         <div class="field-msg" id="msg-nick">이 닉네임만 응원단 창에 보여요 · 스레드 아이디는 아무에게도 보이지 않아요</div>
+      </div>
+
+      <div class="field">
+        <div class="field-label">응원 구단 <span class="opt-inline">선택</span></div>
+        ${teamChoices('')}
+        <div class="field-msg" id="msg-team">${TEAM_HINT}</div>
       </div>
 
       <div class="field watch-age-row">
@@ -214,6 +239,9 @@ function bindForm() {
   form.querySelectorAll('input[name="ageBand"]').forEach((el) => {
     el.addEventListener('change', () => setMsg('age', ''));
   });
+  form.querySelectorAll('input[name="team"]').forEach((el) => {
+    el.addEventListener('change', () => setMsg('team', TEAM_HINT));
+  });
 }
 
 function setMsg(key, text, kind = '') {
@@ -233,6 +261,7 @@ function readForm() {
     handle: normalizeHandle(get('handle')),
     side: get('side'),
     nick: get('nick').replace(/\s+/g, ' ').slice(0, 10),
+    team: normalizeTeam(get('team')),
     ageBand: get('ageBand') || 'none',
     cheer: get('cheer').slice(0, 100),
   };
@@ -306,6 +335,7 @@ async function onSubmit(e) {
       handle: raw.handle,
       side: raw.side,
       nick: publicNick,
+      team: raw.team,
       ageBand: ['20', '30', '40', '50'].includes(raw.ageBand) ? raw.ageBand : 'none',
       cheer: raw.cheer,
       at: dup ? (dup[1] && dup[1].at) || now : now,
@@ -321,6 +351,20 @@ async function onSubmit(e) {
     }
 
     doneRecord = { ...record, id, updated: !!dup };
+    // 같은 기기에서 이어서 '응원단으로 입장'하면 응원단 입장 폼에 닉네임·구단을 미리 채워 줘요
+    try {
+      localStorage.setItem(
+        'ls.s11.watchApply',
+        JSON.stringify({
+          handle: raw.handle,
+          side: raw.side,
+          nick: publicNick,
+          team: raw.team,
+          ageBand: record.ageBand,
+          at: now,
+        })
+      );
+    } catch (_) {}
     renderDone(doneRecord);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
@@ -358,6 +402,8 @@ function renderDone(rec) {
   const isNone = rec.ageBand === 'none';
   const bandCls = isNone ? 'age-none' : ageClassForBand(rec.ageBand);
   const bandLabel = isNone ? '비공개' : ageLabelForBand(rec.ageBand);
+  const teamKey = normalizeTeam(rec.team);
+  const team = teamKey ? teamInfoOf(teamKey) : null;
   const side = rec.side === 'w' ? 'w' : 'm';
   const sideLabel = sideLabelOf(rec.side);
   const handle = normalizeHandle(rec.handle || rec.name || '');
@@ -371,6 +417,7 @@ function renderDone(rec) {
     <div class="done-badge-row">
       <span class="badge ${side} sm">${esc(sideLabel)}</span>
       <span class="badge age ${bandCls}"><i class="age-dot"></i>${esc(bandLabel)}</span>
+      ${team ? teamBadgeHtml(teamKey) : ''}
       ${rec.nick ? `<span class="badge age sex-none sm"><i class="age-dot"></i>${esc(rec.nick)}</span>` : ''}
     </div>
 
@@ -383,6 +430,7 @@ function renderDone(rec) {
       <div class="done-row"><span>채팅방 닉네임</span><b>${esc(rec.nick || '')}</b></div>
       <div class="done-row"><span>스레드 아이디 (비공개)</span><b>@${esc(handle)}</b></div>
       <div class="done-row"><span>성별</span><b>${esc(sideLabel)}</b></div>
+      <div class="done-row"><span>응원 구단</span><b>${team ? esc(team.name) : '선택 안 함'}</b></div>
       <div class="done-row"><span>나이대</span><b>${esc(bandLabel)}</b></div>
       ${rec.cheer ? `<div class="done-row"><span>응원 한마디</span><b>${esc(rec.cheer)}</b></div>` : ''}
       <div class="done-row"><span>접수 시각</span><b>${esc(stamp)}</b></div>

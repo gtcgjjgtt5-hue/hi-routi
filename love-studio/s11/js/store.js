@@ -402,6 +402,8 @@ export function demoTemplate() {
         au1: {
           from: 'aud-demo-1',
           nick: '옆집응원단',
+          side: 'm',
+          team: '삼성',
           ageBand: '20',
           text: '와 시작한다 ㅋㅋㅋ 응원단 창까지 있네',
           at: now - 1000 * 60 * 4,
@@ -416,6 +418,8 @@ export function demoTemplate() {
         au3: {
           from: 'aud-demo-2',
           nick: '응원단2',
+          side: 'w',
+          team: '한화',
           ageBand: 'none',
           text: '본채팅방 분위기 좋네요 ㅎㅎ 결과가 궁금해요',
           at: now - 1000 * 60 * 1,
