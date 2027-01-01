@@ -160,8 +160,9 @@ function saveRoomRead() {
   } catch (_) {}
 }
 
-/** 대화 목록을 처음 보여 주는 건수 · '이전 대화 더 보기'를 누를 때마다 이만큼씩 더 붙입니다 */
-const PAGE_SIZE = 200;
+/** 대화 목록을 처음 보여 주는 건수 · '이전 대화 더 보기'를 누를 때마다 이만큼씩 더 붙입니다
+ *  (검색·사진첩은 화면에 그린 창이 아니라 메모리의 전체 메시지 배열을 기준으로 찾아요) */
+const PAGE_SIZE = 120;
 
 /* ---------------- 스크롤 고정 · 새 메시지 버튼 ----------------
    · 바닥 근처(90px 이내)를 보고 있으면: 새 메시지가 오면 즉시(애니메이션 없이) 따라 내려가요
@@ -291,7 +292,7 @@ function restoreReadingSpot(el, prev) {
   if (Math.abs(delta) > 0.5) el.scrollTop = Math.max(0, el.scrollTop + delta);
 }
 
-/** 위로 올려 둔 채 새 메시지가 오면 200건 창이 밀려 보던 글이 출렁이지 않도록, 그만큼 더 그려 둔다 */
+/** 위로 올려 둔 채 새 메시지가 오면 120건 창이 밀려 보던 글이 출렁이지 않도록, 그만큼 더 그려 둔다 */
 function prepareScrollHolds() {
   scrollStreams().forEach((st) => {
     if (!st.hold) return;
@@ -419,7 +420,7 @@ function onPaneScroll(key, el) {
     if (stt.unseen) stt.unseen = 0;
     if (stream) stt.count = stream.count;
     if (!wasNear && stream && stream.hold && S[stream.hold] > 0) {
-      // 바닥에 닿았으니 임시로 늘려 둔 창을 원래 200건으로 되돌려요
+      // 바닥에 닿았으니 임시로 늘려 둔 창을 원래 120건으로 되돌려요
       S[stream.hold] = 0;
       scheduleRender();
     }
@@ -598,10 +599,13 @@ const S = {
   },
   scrollSkipUntil: 0, // '새 메시지' 버튼으로 이동하는 동안 스크롤 이벤트 무시
   navTick: 0, // 화면 이동마다 +1 — 스크롤 상태를 새로 시작하기 위함
-  loungeHold: 0, // 위로 올려 읽는 동안 200건 창이 밀리지 않도록 임시로 더 그리는 건수
+  loungeHold: 0, // 위로 올려 읽는 동안 120건 창이 밀리지 않도록 임시로 더 그리는 건수
   audHold: 0,
-  loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 200건, 더 보기마다 +200)
-  audLimit: PAGE_SIZE, // 응원단 대화 표시 한도 (처음 200건, 더 보기마다 +200)
+  loungeLimit: PAGE_SIZE, // 라운지 대화 표시 한도 (처음 120건, 더 보기마다 +120)
+  audLimit: PAGE_SIZE, // 응원단 대화 표시 한도 (처음 120건, 더 보기마다 +120)
+  rosterTick: 0, // 참가자 명단(번호·팀)이 바뀐 횟수 — 말풍선 캐시·대조 서명에 사용
+  search: { open: false, kind: 'lounge', q: '', tokens: [], hits: [], idx: -1, listOpen: true, jumped: false }, // 🔍 라운지 검색 상태
+  gallery: { open: false, sort: 'new' }, // 🖼️ 사진첩 상태 (new=최신순 · old=오래된순)
   anchor: null, // '더 보기' 클릭 때 보고 있던 위치를 유지하기 위한 스크롤 앵커
   subs: [],
   participantsSub: null,
@@ -761,6 +765,7 @@ async function boot() {
 function onParticipants(v) {
   S.people = v && typeof v === 'object' ? v : {};
   setRoster(S.people);
+  S.rosterTick = (S.rosterTick || 0) + 1;
 
   // 로그인한 참가자가 명단에서 사라졌다면(사회자가 전체 리셋) 입장 화면으로
   if (
@@ -1404,7 +1409,7 @@ function patchScreen() {
   regions.forEach((n) => {
     const key = n.getAttribute('data-live');
     const old = screen.querySelector(`[data-live="${key}"]`);
-    if (old) replaceLiveRegion(old, n.innerHTML);
+    if (old) replaceLiveRegion(old, n);
   });
   patchComposerExtras(screen);
   syncDrafts();
@@ -1415,51 +1420,125 @@ function patchScreen() {
   // 음성: 녹음 중 composer 표시·재생 중 말풍선 진행 바를 새 DOM 에 다시 맞춤
   applyVoiceComposerState(screen);
   syncVoiceUI();
+  // 검색 하이라이트·열린 사진첩이 있으면 새 DOM 에 다시 맞춤
+  markSearchHits();
+  if (S.gallery.open) refreshGallery();
+  return true;
+}
+
+/** 대조용 서명 — 말풍선은 메시지 id(+명단 세대)만, 나머지 노드는 HTML 그대로 */
+function regionSig(n) {
+  if (!n) return '';
+  if (n.dataset && n.dataset.msgId) return `m:${n.dataset.msgId}:${S.rosterTick || 0}`;
+  return `h:${n.outerHTML}`;
+}
+
+/** 템플릿 안 새 [data-live] 노드(nextParent)의 자식들을 기존 old 에 증분 반영한다.
+ *  · 끝에 새 말풍선만 붙으면 기존 노드(사진 포함)는 그대로 두고 덧붙임
+ *  · 창이 밀리면(맨 앞 오래된 말풍선이 빠지고 새 말풍선이 붙음) 앞의 것만 지우고 뒤에만 붙임
+ *  · '이전 대화 더 보기'로 앞쪽에 끼워 넣으면 앞에만 추가
+ *  맞지 않으면 false 를 돌려 호출부가 전체 교체한다. */
+function diffRegionChildren(old, nextParent) {
+  const isMore = (n) => !!(n && n.classList && n.classList.contains('load-more-row'));
+  const curAll = Array.from(old.children);
+  const nextAll = Array.from(nextParent.children);
+  // 맨 앞 '더 보기 N건 남음' 행은 내용이 바뀌면 그 노드만 교체하고 말풍선 대조에서 뺸다
+  const curMore = isMore(curAll[0]) ? curAll.shift() : null;
+  const nextMore = isMore(nextAll[0]) ? nextAll.shift() : null;
+  const cur = curAll;
+  const next = nextAll;
+  const curS = cur.map(regionSig);
+  const nextS = next.map(regionSig);
+
+  // 먼저 계획만 세우고(아직 next 노드를 소비하지 않음), 맞지 않으면 false → 호출부가 통째로 교체
+  let plan = null;
+  if (!cur.length) {
+    plan = { type: 'append', from: 0 };
+  } else if (!next.length) {
+    plan = { type: 'clear' };
+  } else {
+    // cur 의 앞 d개를 버리고 나면 next 의 앞부분과 겹치는 가장 작은 d
+    for (let cand = 0; cand < cur.length && !plan; cand += 1) {
+      const overlap = Math.min(cur.length - cand, next.length);
+      if (overlap <= 0) break;
+      let ok = true;
+      for (let i = 0; i < overlap; i += 1) {
+        if (curS[cand + i] !== nextS[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) plan = { type: 'align', d: cand, kept: cur.length - cand };
+    }
+    // 앞쪽에 새 말풍선만 끼워 넣은 경우(이전 대화 더 보기): cur 이 next 의 꼬리와 같다
+    if (!plan && next.length > cur.length) {
+      const add = next.length - cur.length;
+      let same = true;
+      for (let i = 0; i < cur.length; i += 1) {
+        if (curS[i] !== nextS[add + i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) plan = { type: 'prepend', add };
+    }
+  }
+  if (!plan) return false;
+
+  // '더 보기' 행 반영
+  if (nextMore) {
+    if (curMore) {
+      if (curMore.outerHTML !== nextMore.outerHTML) curMore.replaceWith(nextMore);
+    } else {
+      old.insertBefore(nextMore, old.firstChild);
+    }
+  } else if (curMore) {
+    curMore.remove();
+  }
+
+  if (plan.type === 'append') {
+    for (let i = plan.from; i < next.length; i += 1) old.appendChild(next[i]);
+  } else if (plan.type === 'clear') {
+    cur.forEach((n) => n.remove());
+  } else if (plan.type === 'align') {
+    for (let i = 0; i < plan.d; i += 1) cur[i].remove();
+    if (plan.kept > next.length) {
+      for (let i = next.length; i < plan.kept; i += 1) cur[plan.d + i].remove();
+    } else {
+      for (let i = plan.kept; i < next.length; i += 1) old.appendChild(next[i]);
+    }
+  } else if (plan.type === 'prepend') {
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < plan.add; i += 1) frag.appendChild(next[i]);
+    old.insertBefore(frag, cur[0]);
+  }
   return true;
 }
 
 /**
  * [data-live] 영역 하나를 조심스럽게 갈아끼웁니다.
  * · 내용이 같으면 DOM 을 그대로 둬요 (불필요한 재배치·포커스 흔들림 방지)
- * · 대화 목록 끝에 새 말풍선만 붙은 경우(기존 내용이 새 내용의 앞부분)에는
- *   기존 말풍선(사진·애니메이션)을 유지한 채 뒤에만 덧붙여요
+ * · 말풍선 노드는 메시지 id 서명으로 대조해 바뀐 부분만 제자리에서 교체·추가·삭제
+ *   → 사진 말풍선(base64 이미지)을 매번 다시 만들지 않아 재디코딩·스크롤 튐이 없어요
  */
-function replaceLiveRegion(old, html) {
-  const prev = old.innerHTML;
-  if (prev === html) return;
-  if (prev && html.length > prev.length && html.startsWith(prev)) {
-    old.insertAdjacentHTML('beforeend', html.slice(prev.length));
-    return;
-  }
-  // 노드 단위 대조: 맨 앞의 '더 보기 N건 남음' 같은 일부 노드만 바뀌고 기존 말풍선이 그대로면,
-  // 그 앞쪽 노드만 교체하고 뒤의 새 말풍선은 덧붙인다 (전체 innerHTML 교체로 인한 스크롤·애니메이션 출렁임 방지)
-  try {
-    const tpl = document.createElement('template');
-    tpl.innerHTML = html;
-    const next = Array.from(tpl.content.children);
-    const cur = Array.from(old.children);
-    if (cur.length && next.length >= cur.length) {
-      let diff = 0;
-      while (diff < cur.length && diff < next.length && cur[diff].outerHTML === next[diff].outerHTML) diff += 1;
-      if (diff < cur.length) {
-        let sameAfter = true;
-        for (let i = diff + 1; i < cur.length; i += 1) {
-          if (cur[i].outerHTML !== next[i].outerHTML) {
-            sameAfter = false;
-            break;
-          }
-        }
-        if (sameAfter) {
-          cur[diff].replaceWith(next[diff]);
-          for (let i = cur.length; i < next.length; i += 1) old.appendChild(next[i]);
-          return;
-        }
+function replaceLiveRegion(old, nextParent) {
+  if (!old || !nextParent) return;
+  if (old.childElementCount === nextParent.childElementCount) {
+    let same = true;
+    for (let i = 0; i < old.children.length; i += 1) {
+      if (regionSig(old.children[i]) !== regionSig(nextParent.children[i])) {
+        same = false;
+        break;
       }
     }
+    if (same) return;
+  }
+  try {
+    if (diffRegionChildren(old, nextParent)) return;
   } catch (err) {
     console.warn('[11기] 영역 갱신 대조 실패', err);
   }
-  old.innerHTML = html;
+  old.innerHTML = nextParent.innerHTML;
 }
 
 function render(opts = {}) {
@@ -1475,6 +1554,12 @@ function render(opts = {}) {
   }
 
   const key = viewKey();
+
+  // 화면 구조가 바뀌면(탭·방 이동 등) 검색 창·사진첩 같은 임시 레이어를 정리
+  if (key !== S.lastKey) {
+    resetSearchState();
+    closeGallery();
+  }
 
   // 같은 구조가 유지되는 화면이면 입력창·composer DOM 을 지키고 부분 갱신
   if (S.me && key && key === S.lastKey && isPatchableView()) {
@@ -1537,6 +1622,9 @@ function render(opts = {}) {
   applyScrollAnchor();
   applyVoiceComposerState(screen);
   syncVoiceUI();
+  markSearchHits();
+  if (S.search.open) mountSearchPanel();
+  if (S.gallery.open) refreshGallery();
 }
 
 function loadingScreen() {
@@ -1934,7 +2022,7 @@ function pagedMessages(all, limit) {
   return { msgs: all.slice(cut), remain: cut, total: all.length };
 }
 
-/** 지금 그릴 라운지 창 — 위로 올려 읽는 중에는 200건 창이 밀리지 않게 hold 만큼 더 그린다 */
+/** 지금 그릴 라운지 창 — 위로 올려 읽는 중에는 120건 창이 밀리지 않게 hold 만큼 더 그린다 */
 function loungeWindow() {
   return pagedMessages(loungeAll(), S.loungeLimit + (S.loungeHold || 0));
 }
@@ -1946,6 +2034,14 @@ function audienceWindow() {
 
 function sortedLounge() {
   return loungeWindow().msgs;
+}
+
+/** 라운지 상단의 컴팩트 도구 버튼 2개 — 🔍 대화 검색 · 🖼️ 사진첩 (접이식/모달이라 평소엔 아이콘만) */
+function loungeToolsHTML() {
+  return `<span class="mini-tools">
+    <button class="mini-tool-btn" type="button" data-act="open-search" aria-label="대화 검색" title="대화 검색">🔍</button>
+    <button class="mini-tool-btn" type="button" data-act="open-gallery" aria-label="라운지 사진첩" title="라운지 사진첩">🖼️</button>
+  </span>`;
 }
 
 /** '이전 대화 더 보기' 버튼 — 남은 대화가 있을 때만 맨 위에 보여요 */
@@ -2081,6 +2177,11 @@ function audienceSelfBadge() {
 }
 
 function audienceBubble(m) {
+  return memoBubble('A', m, audienceBubbleRaw);
+}
+
+/** 응원단 말풍선 HTML — 메시지 내용은 바뀌지 않으므로 id 별로 한 번 만든 HTML 을 재사용 */
+function audienceBubbleRaw(m) {
   const isHost = m.from === 'host';
   const mine = (S.me.role === 'host' && isHost) || (S.me.role === 'audience' && m.from === S.me.aid);
   // 답장(지정 댓글) — replyTo 가 없는 기존 메시지도 그대로 잘 그려져요
@@ -2149,7 +2250,7 @@ function watchAudienceHead(audCount) {
   if (!open) {
     return `<div class="watch-info-summary">
       <span class="wis-text">🍿 응원단 창 · <span class="wis-count">${audCount}개</span></span>
-      ${toggle}
+      <span class="head-right">${loungeToolsHTML()}${toggle}</span>
     </div>`;
   }
   return `<div class="watch-info-body" id="watchAudInfo">
@@ -2158,7 +2259,7 @@ function watchAudienceHead(audCount) {
       <span class="room-kind-sub">연한 민트 · 응원단끼리만</span>
       ${toggle}
     </div>
-    <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted">${audCount}개</span></div>
+    <div class="section-head lounge-head"><h2>🍿 응원단 창</h2><span class="head-right"><span class="muted">${audCount}개</span>${loungeToolsHTML()}</span></div>
     <p class="pane-note">응원단끼리 편하게 수다 떠는 곳 · 스레드 아이디는 공개되지 않고 <b>닉네임만</b> 보여요</p>
     ${genderLegend('', true)}
   </div>`;
@@ -2205,7 +2306,7 @@ function audienceScreen() {
         <section class="watch-pane pane-lounge ${S.watchTab === 'lounge' ? 'active' : ''}" aria-label="선수단 본채팅방 읽기 전용">
           <div class="pane-head">
             <div class="room-kind-row"><span class="room-kind-badge lounge">📺 선수단 본채팅방</span><span class="room-kind-sub">읽기 전용</span></div>
-            <div class="section-head"><h2>전체 라운지</h2><span class="muted" data-live="watch-online">${onlineCount()}/${ROSTER.length} 접속</span></div>
+            <div class="section-head lounge-head"><h2>전체 라운지</h2><span class="head-right"><span class="muted" data-live="watch-online">${onlineCount()}/${ROSTER.length} 접속</span>${loungeToolsHTML()}</span></div>
             <div data-live="watch-lounge-info">${watchLoungeInfo()}</div>
           </div>
           <div class="pane-msgs" data-pane-msgs="lounge" data-live="aud-lounge-msgs">
@@ -2264,7 +2365,7 @@ function hostWatchView() {
   const apps = sortedAudienceApps();
   return `<section class="pad watch-chat-head cheer-head">
     <div class="room-kind-row"><span class="room-kind-badge cheer">🍿 응원단 전용방</span><span class="room-kind-sub">연한 민트 · 응원단끼리만</span></div>
-    <div class="section-head"><h2>🍿 응원단 창</h2><span class="muted" data-live="host-watch-count">${msgs.length}개 · 응원단 전용</span></div>
+    <div class="section-head lounge-head"><h2>🍿 응원단 창</h2><span class="head-right"><span class="muted" data-live="host-watch-count">${msgs.length}개 · 응원단 전용</span>${loungeToolsHTML()}</span></div>
     <p class="section-note">응원단은 <b>선수단 본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 응원단 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
     ${genderLegend('', true)}
     <div class="quick-row">
@@ -2312,9 +2413,9 @@ function loungeView() {
   return `
   <section class="pad">
     <div class="room-kind-row"><span class="room-kind-badge lounge">📺 선수단 본채팅방</span><span class="room-kind-sub">전체 라운지</span></div>
-    <div class="section-head">
+    <div class="section-head lounge-head">
       <h2>전체 라운지</h2>
-      <span class="muted" data-live="lounge-online">${onlineCount()}/${ROSTER.length} 접속</span>
+      <span class="head-right"><span class="muted" data-live="lounge-online">${onlineCount()}/${ROSTER.length} 접속</span>${loungeToolsHTML()}</span>
     </div>
     <p class="section-note">${
       isHost
@@ -2356,6 +2457,26 @@ function annStack(anns) {
 }
 
 function msgBubble(m) {
+  return memoBubble('L', m, msgBubbleRaw);
+}
+
+/** 라운지 말풍선 HTML — 메시지 내용은 바뀌지 않으므로 id 별로 한 번 만든 HTML 을 재사용 (큰 사진 문자열 반복 조립 방지) */
+function memoBubble(kind, m, make) {
+  const id = m && m.id ? m.id : '';
+  if (!id) return make(m);
+  const who = S.me ? `${S.me.role}:${S.me.pid || S.me.aid || ''}` : '';
+  const key = `${kind}|${id}|${who}|${S.rosterTick || 0}`;
+  let html = bubbleMemo.get(key);
+  if (html === undefined) {
+    html = make(m);
+    if (bubbleMemo.size >= 1800) bubbleMemo.clear();
+    bubbleMemo.set(key, html);
+  }
+  return html;
+}
+const bubbleMemo = new Map();
+
+function msgBubbleRaw(m) {
   if (m.type === 'system') {
     return `<div class="sysmsg"><span>${esc(m.text)}</span></div>`;
   }
@@ -2371,7 +2492,7 @@ function msgBubble(m) {
     ${quote}
     ${m.text ? `<div class="msg-body">${esc(m.text)}</div>` : ''}
     ${voice}
-    ${img ? `<div class="msg-body msg-photo"><img class="msg-img" src="${img}" alt="사회자가 보낸 사진" data-act="view-photo" loading="lazy"></div>` : ''}
+    ${img ? `<div class="msg-body msg-photo"><img class="msg-img" src="${img}" alt="사회자가 보낸 사진" data-act="view-photo" loading="lazy" decoding="async"></div>` : ''}
     <div class="msg-foot">
       ${S.me.role !== 'audience' ? `<button class="reply-btn" type="button" data-act="reply" data-id="${esc(m.id)}" aria-label="${esc(nameOf(m.pid))}에게 답장">↩ 답장</button>` : ''}
       <span class="msg-time">${fmtTime(m.at)}</span>
@@ -3688,6 +3809,12 @@ function wireEvents() {
   document.addEventListener('input', (e) => {
     const el = e.target;
     if (!el || !el.id) return;
+    if (el.id === 'searchInput') {
+      // 🔍 라운지 검색 — 180ms 디바운스로만 결과를 다시 계산
+      S.search.q = el.value;
+      queueSearch();
+      return;
+    }
     if (draftKeyOf(el.id)) {
       // 입력칸의 현재 값(조합 중간값 포함)을 초안에 그대로 반영
       readDraft(el);
@@ -3832,9 +3959,23 @@ function wireEvents() {
   );
 
   document.addEventListener('keydown', (e) => {
+    // 🔍 검색창: Enter → 다음 결과(↓) / Shift+Enter → 이전 결과(↑)
+    if (e.key === 'Enter' || e.keyCode === 13) {
+      const el = e.target;
+      if (el && el.id === 'searchInput') {
+        if (e.isComposing || e.keyCode === 229 || S.composing) return;
+        e.preventDefault();
+        if (S.search.hits.length) selectHit(S.search.idx + (e.shiftKey ? -1 : 1));
+        return;
+      }
+    }
     if (e.key === 'Escape') {
       if (document.querySelector('.lightbox')) {
         closePhoto();
+      } else if (S.gallery.open) {
+        closeGallery();
+      } else if (S.search.open) {
+        closeSearch();
       } else if (S.chat) {
         closeChat();
       }
@@ -3956,7 +4097,7 @@ function handleAction(act, el, e) {
       render();
       break;
 
-    /* 이전 대화 더 보기 — 200건씩 더 펼치고 보던 위치 유지 */
+    /* 이전 대화 더 보기 — 120건씩 더 펼치고 보던 위치 유지 */
     case 'load-more': {
       const kind = el.dataset.kind === 'audience' ? 'audience' : 'lounge';
       const box =
@@ -4244,6 +4385,52 @@ function handleAction(act, el, e) {
         break;
       }
       scrollToMsg(target);
+      break;
+    }
+
+    /* 🔍 라운지 검색 */
+    case 'open-search':
+      openSearch();
+      break;
+    case 'search-close':
+      closeSearch();
+      break;
+    case 'search-prev':
+      selectHit(S.search.idx - 1);
+      break;
+    case 'search-next':
+      selectHit(S.search.idx + 1);
+      break;
+    case 'search-jump': {
+      const i = S.search.hits.findIndex((h) => h.id === el.dataset.id);
+      if (i >= 0) selectHit(i);
+      break;
+    }
+    case 'search-toggle-list': {
+      if (!S.search.q.trim() || !S.search.hits.length) break;
+      S.search.listOpen = !S.search.listOpen;
+      updateSearchPanel();
+      break;
+    }
+
+    /* 🖼️ 라운지 사진첩 */
+    case 'open-gallery':
+      openGallery();
+      break;
+    case 'gallery-close':
+      closeGallery();
+      break;
+    case 'gallery-sort': {
+      S.gallery.sort = S.gallery.sort === 'old' ? 'new' : 'old';
+      const grid = document.querySelector('.gallery-sheet .gallery-grid');
+      if (grid) grid.scrollTop = 0;
+      refreshGallery(true);
+      break;
+    }
+    case 'gallery-open': {
+      const id = el.dataset.id;
+      const p = galleryPhotos().find((x) => x.id === id);
+      if (p) openPhoto(p.img);
       break;
     }
 
@@ -4868,6 +5055,412 @@ function openPhoto(src) {
 
 function closePhoto() {
   document.querySelectorAll('.lightbox').forEach((el) => el.remove());
+}
+
+/* ---------------- 🔍 라운지 대화 검색 ----------------
+   · 🔍 버튼 → 상단에 컴팩트 검색 바가 열려요 (메시지 목록 DOM 은 건드리지 않음)
+   · 화면에 그린 120건 창이 아니라 메모리의 전체 메시지(loungeAll/audienceChatAll)를 찾아요
+   · 텍스트 키워드 · 호수/팀(남자 5호 · 삼성) · 사진 · 음성 → 여러 단어는 AND
+   · 결과 목록을 탭하거나 ↑/↓ 로 매칭 말풍선으로 이동·하이라이트, ✕ 로 즉시 전체 보기 복귀
+   · 입력은 180ms 디바운스 — 타자마다 전체를 다시 그리지 않아요 */
+const SEARCH_DEBOUNCE_MS = 180;
+
+function normSearch(v) {
+  return String(v == null ? '' : v).toLowerCase().replace(/\s+/g, '');
+}
+
+/** 지금 보고 있는 창의 검색 대상 — 라운지 / 응원단 전용방 / 사회자의 응원단 창 */
+function searchScopeInfo() {
+  if (S.me && S.me.role === 'audience') {
+    return S.watchTab === 'audience'
+      ? { kind: 'audience', label: '응원단 전용방' }
+      : { kind: 'lounge', label: '선수단 본채팅방' };
+  }
+  if (S.me && S.me.role === 'host' && S.hostTab === 'watch') return { kind: 'audience', label: '응원단 창' };
+  return { kind: 'lounge', label: '전체 라운지' };
+}
+
+/** 검색용 레코드 — 전체 메시지 배열에서 매번 즉석 계산 (메모리 배열이 원본) */
+function searchEntries(kind) {
+  if (kind === 'audience') {
+    return audienceChatAll().map((m) => ({
+      id: m.id,
+      at: m.at || 0,
+      text: String(m.text || ''),
+      hasImg: false,
+      hasVoice: false,
+      img: '',
+      voiceDur: 0,
+      whoHtml: audienceBadge(m, 'sm'),
+      senderNorm: normSearch(`${audienceSenderName(m)} ${m.nick || ''}`),
+      teamNorm: '',
+    }));
+  }
+  return loungeAll().map((m) => {
+    const isSystem = m.type === 'system';
+    const isHost = m.pid === 'host';
+    const img = isHost ? safeImg(m.img) : '';
+    const hasVoice = !!safeAudio(m.audio);
+    const t = isHost || isSystem ? null : teamOf(m.pid);
+    const teamText = t ? [t.key, t.label, t.name, t.short || ''].join(' ') : '';
+    return {
+      id: m.id,
+      at: m.at || 0,
+      text: String(m.text || ''),
+      hasImg: !!img,
+      hasVoice,
+      img,
+      voiceDur: Number(m.audioDur) || 0,
+      whoHtml: isSystem ? `<span class="badge age sex-none sm"><i class="age-dot"></i>시스템</span>` : msgWho(m.pid),
+      senderNorm: normSearch(isSystem ? '시스템' : nameOf(m.pid)),
+      teamNorm: normSearch(teamText),
+    };
+  });
+}
+
+/** 검색어 한 단어가 이 메시지와 맞는지 — 사진/음성은 미디어 종류로도 매칭 */
+function tokenMatchesEntry(e, tokRaw) {
+  const tok = String(tokRaw || '').trim().toLowerCase();
+  if (!tok) return true;
+  const nt = normSearch(tok);
+  if (tok === '사진' || tok === '사진첩' || tok === 'photo') {
+    if (e.hasImg) return true;
+  } else if (tok === '음성' || tok === '음성메시지' || tok === '보이스' || tok === 'voice') {
+    if (e.hasVoice) return true;
+  }
+  if (nt && (e.senderNorm.includes(nt) || (e.teamNorm && e.teamNorm.includes(nt)))) return true;
+  return e.text.toLowerCase().includes(tok);
+}
+
+function escapeRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 결과 미리보기 한 줄 — 첫 매칭 위치 주변을 잘라 키워드에 <mark> */
+function searchSnippet(e, tokens) {
+  const text = String(e.text || '').replace(/\s+/g, ' ').trim();
+  const media = `${e.hasImg ? '📷 사진' : ''}${e.hasImg && e.hasVoice ? ' · ' : ''}${e.hasVoice ? `🎤 음성 ${fmtVoiceTime(e.voiceDur)}` : ''}`;
+  const mediaHtml = media ? `<span class="search-row-media">${esc(media)}</span>` : '';
+  if (!text) return esc(media || '메시지');
+  const low = text.toLowerCase();
+  let pos = -1;
+  tokens.forEach((t) => {
+    const tok = String(t || '').toLowerCase();
+    if (!tok) return;
+    const i = low.indexOf(tok);
+    if (i >= 0 && (pos < 0 || i < pos)) pos = i;
+  });
+  const MAX = 60;
+  let start = 0;
+  if (pos > 20) start = pos - 14;
+  const end = Math.min(text.length, start + MAX);
+  const slice = text.slice(start, end);
+  const toks = tokens.map((t) => String(t).trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  let marked = esc(slice);
+  if (toks.length) {
+    try {
+      const re = new RegExp(`(${toks.map(escapeRe).join('|')})`, 'gi');
+      marked = slice
+        .split(re)
+        .map((part, i) => (i % 2 === 1 ? `<mark>${esc(part)}</mark>` : esc(part)))
+        .join('');
+    } catch (_) {}
+  }
+  return `${start > 0 ? '…' : ''}${marked}${end < text.length ? '…' : ''}${media ? ` ${mediaHtml}` : ''}`;
+}
+
+function searchResultRow(e, cur) {
+  return `<button class="search-row${cur ? ' cur' : ''}" type="button" data-act="search-jump" data-id="${esc(e.id)}">
+    <span class="search-row-head">${e.whoHtml}<span class="search-row-time">${fmtDateTime(e.at)}</span></span>
+    <span class="search-row-text">${searchSnippet(e, S.search.tokens || [])}</span>
+  </button>`;
+}
+
+function mountSearchPanel() {
+  const screen = document.getElementById('screen');
+  if (!screen) return null;
+  let panel = screen.querySelector('.search-panel');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.className = 'search-panel';
+    panel.setAttribute('role', 'search');
+    panel.setAttribute('aria-label', '라운지 대화 검색');
+    panel.innerHTML = `<div class="search-bar">
+        <span class="search-ico" aria-hidden="true">🔍</span>
+        <input id="searchInput" class="search-input" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" placeholder="키워드 · 남자 5호 · 삼성 · 사진 · 음성" aria-label="검색어 입력">
+        <button class="search-count" type="button" data-act="search-toggle-list" aria-label="검색 결과 목록 보기 또는 접기" hidden></button>
+        <button class="search-nav search-prev" type="button" data-act="search-prev" aria-label="이전 검색 결과" disabled>↑</button>
+        <button class="search-nav search-next" type="button" data-act="search-next" aria-label="다음 검색 결과" disabled>↓</button>
+        <button class="search-close" type="button" data-act="search-close" aria-label="검색 닫기">✕</button>
+      </div>
+      <div class="search-results" data-search-results hidden></div>`;
+    screen.appendChild(panel);
+  }
+  const inp = panel.querySelector('#searchInput');
+  if (inp && inp.value !== S.search.q) inp.value = S.search.q;
+  return panel;
+}
+
+function updateSearchPanel() {
+  const panel = document.querySelector('.search-panel');
+  if (!panel) return;
+  const s = S.search;
+  const q = s.q.trim();
+  const n = s.hits.length;
+  const cnt = panel.querySelector('.search-count');
+  const prev = panel.querySelector('.search-prev');
+  const next = panel.querySelector('.search-next');
+  const res = panel.querySelector('.search-results');
+  if (!cnt || !res) return;
+  cnt.hidden = !q;
+  cnt.disabled = !q || !n;
+  cnt.textContent = q ? (n ? `${s.idx + 1}/${n} ${s.listOpen ? '▴' : '▾'}` : '0개') : '';
+  if (prev) prev.disabled = !n;
+  if (next) next.disabled = !n;
+  if (!q || !s.listOpen) {
+    res.hidden = true;
+    if (!q) res.innerHTML = '';
+    return;
+  }
+  res.hidden = false;
+  if (!n) {
+    res.innerHTML = '<div class="search-empty">검색 결과가 없어요 · 다른 키워드로 찾아보세요</div>';
+    return;
+  }
+  res.innerHTML = s.hits.map((e, i) => searchResultRow(e, s.jumped && i === s.idx)).join('');
+  const curRow = res.querySelector('.search-row.cur');
+  if (curRow) {
+    try {
+      res.scrollTop = Math.max(0, curRow.offsetTop - res.offsetTop - 44);
+    } catch (_) {}
+  }
+}
+
+/** debounce — 입력이 멈추고 180ms 뒤에만 전체 메시지를 훑어요 */
+function queueSearch() {
+  if (S.searchTimer) clearTimeout(S.searchTimer);
+  S.searchTimer = setTimeout(() => {
+    S.searchTimer = null;
+    runSearch();
+  }, SEARCH_DEBOUNCE_MS);
+}
+
+function runSearch() {
+  const s = S.search;
+  if (!s.open || !document.querySelector('.search-panel')) return;
+  const q = s.q.trim();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+  s.tokens = tokens;
+  s.hits = q ? searchEntries(s.kind).filter((e) => tokens.every((t) => tokenMatchesEntry(e, t))).reverse() : [];
+  s.idx = s.hits.length ? 0 : -1;
+  s.jumped = false;
+  s.listOpen = true;
+  updateSearchPanel();
+  markSearchHits();
+}
+
+function openSearch() {
+  const sc = searchScopeInfo();
+  if (S.search.open && S.search.kind !== sc.kind) resetSearchState();
+  S.search.open = true;
+  S.search.kind = sc.kind;
+  S.search.q = '';
+  S.search.tokens = [];
+  S.search.hits = [];
+  S.search.idx = -1;
+  S.search.listOpen = true;
+  S.search.jumped = false;
+  const panel = mountSearchPanel();
+  if (panel) {
+    const inp = panel.querySelector('#searchInput');
+    if (inp) {
+      inp.value = '';
+      try {
+        inp.focus({ preventScroll: true });
+      } catch (_) {
+        inp.focus();
+      }
+    }
+  }
+  updateSearchPanel();
+  markSearchHits();
+}
+
+/** 검색 상태를 모두 지우고 하이라이트·패널 제거 (✕ 닫기 · 탭 이동 때) */
+function resetSearchState() {
+  if (S.searchTimer) {
+    clearTimeout(S.searchTimer);
+    S.searchTimer = null;
+  }
+  S.search.open = false;
+  S.search.q = '';
+  S.search.tokens = [];
+  S.search.hits = [];
+  S.search.idx = -1;
+  S.search.listOpen = true;
+  S.search.jumped = false;
+  const panel = document.querySelector('.search-panel');
+  if (panel) panel.remove();
+  document.querySelectorAll('.msg.search-hit, .msg.search-cur').forEach((n) => n.classList.remove('search-hit', 'search-cur'));
+}
+
+function closeSearch() {
+  resetSearchState();
+}
+
+/** 현재 렌더된 말풍선에 검색 매칭(노란 링) · 현재 결과(굵은 링) 표시 */
+function markSearchHits() {
+  const s = S.search;
+  const nodes = document.querySelectorAll('.msg[data-msg-id]');
+  if (!nodes.length) return;
+  const on = s.open && !!s.q.trim() && s.hits.length > 0;
+  if (!on) {
+    nodes.forEach((n) => n.classList.remove('search-hit', 'search-cur'));
+    return;
+  }
+  const hitSet = new Set(s.hits.map((h) => h.id));
+  const curId = s.jumped && s.hits[s.idx] ? s.hits[s.idx].id : '';
+  nodes.forEach((n) => {
+    const id = n.getAttribute('data-msg-id');
+    const hit = hitSet.has(id);
+    n.classList.toggle('search-hit', hit);
+    n.classList.toggle('search-cur', hit && id === curId);
+  });
+}
+
+/** 검색 대상 창(응원단 2단 창은 해당 pane 안)에서 말풍선 노드 찾기 */
+function searchMsgNode(kind, id) {
+  if (!id) return null;
+  let root = document;
+  if (S.me && S.me.role === 'audience') {
+    root = document.querySelector(`[data-pane-msgs="${kind === 'audience' ? 'audience' : 'lounge'}"]`) || document;
+  }
+  const nodes = root.querySelectorAll('.msg[data-msg-id]');
+  for (let i = 0; i < nodes.length; i += 1) if (nodes[i].dataset.msgId === id) return nodes[i];
+  return null;
+}
+
+/** 결과가 지금 120건 창 밖(옛날 메시지)이면 그 메시지까지 보이도록 창을 넓힌다 → 다시 그릴 필요 여부 반환 */
+function ensureRenderedForSearch(kind, id) {
+  if (searchMsgNode(kind, id)) return false;
+  const all = kind === 'audience' ? audienceChatAll() : loungeAll();
+  const idx = all.findIndex((m) => m.id === id);
+  if (idx < 0) return false;
+  const need = all.length - idx;
+  if (kind === 'audience') {
+    if (S.audLimit + (S.audHold || 0) < need) {
+      S.audLimit = Math.ceil(need / PAGE_SIZE) * PAGE_SIZE;
+      return true;
+    }
+  } else if (S.loungeLimit + (S.loungeHold || 0) < need) {
+    S.loungeLimit = Math.ceil(need / PAGE_SIZE) * PAGE_SIZE;
+    return true;
+  }
+  return false;
+}
+
+/** 검색 결과 i번째로 이동 — 그 말풍선까지 창을 넓히고 부드럽게 스크롤 + 하이라이트 */
+function selectHit(i) {
+  const s = S.search;
+  const n = s.hits.length;
+  if (!n) return;
+  s.idx = ((i % n) + n) % n;
+  s.jumped = true;
+  s.listOpen = false;
+  const hit = s.hits[s.idx];
+  const inp = document.getElementById('searchInput');
+  if (inp && document.activeElement === inp) {
+    try {
+      inp.blur();
+    } catch (_) {}
+  }
+  const needRender = ensureRenderedForSearch(s.kind, hit.id);
+  if (needRender) render();
+  const node = searchMsgNode(s.kind, hit.id);
+  if (node) scrollToMsg(node);
+  markSearchHits();
+  updateSearchPanel();
+}
+
+/* ---------------- 🖼️ 라운지 사진첩 (2열 그리드 시트) ----------------
+   · 라운지에 올라온 모든 사진(사회자 사진·요약 카드)을 메모리의 전체 메시지에서 모아 최신순 2열로
+   · 썹네일 탭 → 기존 고화질 라이트박스(openPhoto + 원본 크기로 보기 1:1 토글) 그대로 연결
+   · 응원단(?watch=1)도 같은 사진첩을 읽기 전용으로 열람 (업로드 버튼 없음) */
+function galleryPhotos() {
+  return loungeAll()
+    .filter((m) => m && m.pid === 'host' && safeImg(m.img))
+    .map((m) => ({ id: m.id, at: m.at || 0, img: m.img }));
+}
+
+function gallerySig(photos) {
+  return `${S.gallery.sort}|${photos.map((p) => p.id).join(',')}`;
+}
+
+function galleryHTML(photos) {
+  const list = photos.slice();
+  if (S.gallery.sort !== 'old') list.reverse(); // 기본: 최신순
+  const tiles = list
+    .map(
+      (p) => `<button class="gal-tile" type="button" data-act="gallery-open" data-id="${esc(p.id)}" aria-label="사회자가 보낸 사진 크게 보기 · ${esc(fmtDateTime(p.at))}">
+      <span class="gal-thumb"><img src="${p.img}" alt="라운지 사진" loading="lazy" decoding="async"></span>
+      <span class="gal-cap"><span class="badge host sm">🎤 사회자</span><span class="gal-time">${esc(fmtDateTime(p.at))}</span></span>
+    </button>`
+    )
+    .join('');
+  return `<div class="gallery-backdrop" data-act="gallery-close"></div>
+    <div class="gallery-panel">
+      <div class="gallery-head">
+        <div class="gallery-title"><span class="gallery-ico" aria-hidden="true">🖼️</span><b>라운지 사진첩</b><span class="gallery-count">총 ${photos.length}장</span></div>
+        <div class="gallery-actions">
+          <button class="gallery-sort" type="button" data-act="gallery-sort" aria-label="정렬 바꾸기">${S.gallery.sort === 'old' ? '오래된순 ↑' : '최신순 ↓'}</button>
+          <button class="gallery-x" type="button" data-act="gallery-close" aria-label="사진첩 닫기">✕</button>
+        </div>
+      </div>
+      ${
+        photos.length
+          ? `<div class="gallery-grid">${tiles}</div>`
+          : `<div class="gallery-empty"><div class="gallery-empty-ico">🖼️</div><p>아직 라운지에 올라온 사진이 없어요</p><span>사회자가 사진을 올리면 여기에 모여요</span></div>`
+      }
+    </div>`;
+}
+
+function gallerySheetEl() {
+  return document.querySelector('.gallery-sheet');
+}
+
+function refreshGallery(force = false) {
+  if (!S.gallery.open) return;
+  const el = gallerySheetEl();
+  if (!el) return;
+  const photos = galleryPhotos();
+  const sig = gallerySig(photos);
+  if (!force && el.dataset.sig === sig) return;
+  const prevGrid = el.querySelector('.gallery-grid');
+  const top = prevGrid ? prevGrid.scrollTop : 0;
+  el.dataset.sig = sig;
+  el.innerHTML = galleryHTML(photos);
+  const grid = el.querySelector('.gallery-grid');
+  if (grid && top) grid.scrollTop = top;
+}
+
+function openGallery() {
+  S.gallery.open = true;
+  let el = gallerySheetEl();
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'gallery-sheet';
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    el.setAttribute('aria-label', '라운지 사진첩');
+    document.body.appendChild(el);
+  }
+  refreshGallery(true);
+}
+
+function closeGallery() {
+  S.gallery.open = false;
+  const el = gallerySheetEl();
+  if (el) el.remove();
 }
 
 /* ---------------- 선수단 음성 메시지 (15~30초 녹음 → 채팅방 재생) ----------------
