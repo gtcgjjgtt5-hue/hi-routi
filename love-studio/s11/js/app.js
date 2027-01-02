@@ -535,6 +535,7 @@ function freshEntry() {
 /* 응원단 화면 상단 안내 박스 접기/펼치기 상태 — 기기 localStorage 에 기억 (기본 접힘) */
 const WATCH_INFO_KEY = 'ls.s11.watchInfoOpen';
 const WATCH_LOUNGE_INFO_KEY = 'ls.s11.watchLoungeInfoOpen';
+const HOST_WATCH_INFO_KEY = 'ls.s11.hostWatchInfoOpen'; // 사회자 🍿 응원단 탭 상단 안내 접기/펼치기
 
 function loadInfoFlag(key) {
   try {
@@ -588,6 +589,7 @@ const S = {
   watchNear: { lounge: true, audience: true }, // (호환) 응원단 창 바닥 근처 여부
   watchInfoOpen: loadInfoFlag(WATCH_INFO_KEY), // 🍿 응원단 전용방 상단 안내 펼침 여부 (기본 접힘)
   watchLoungeInfoOpen: loadInfoFlag(WATCH_LOUNGE_INFO_KEY), // 📺 선수단 본채팅방 탭 상단 안내·성별 범례 펼침 여부 (기본 접힘)
+  hostWatchInfoOpen: loadInfoFlag(HOST_WATCH_INFO_KEY), // 🍿 사회자 응원단 탭 상단 안내 펼침 여부 (기본 접힘)
   pendingImg: null, // 사회자가 라운지에 붙일 사진(압축된 Data URL) — 전송 전 미리보기용
   replyTo: null, // 라운지 답장 대상 메시지 { id, pid, sender, text } — 입력창 위 취소 바에 표시
   replyWatch: null, // 🍿 응원단 창 답장 대상 메시지 { id, from, sender, side, text } — 응원단 입력창 위 취소 바에 표시
@@ -644,6 +646,7 @@ async function boot() {
   }
 
   setupViewport();
+  setupKeyboardMode();
   wireEvents();
 
   // 참가자 명단(studio_s11/participants)은 로그인 전에도 계속 구독해요
@@ -1298,6 +1301,99 @@ function setupViewport() {
   window.addEventListener('resize', apply);
   window.addEventListener('orientationchange', () => setTimeout(apply, 150));
   apply();
+}
+
+/* ---------------- iOS 키보드 열림 모드 (body.kb-open) ----------------
+   · 모바일(<=768px)에서 visualViewport 가 눈에 띄게 줄어들거나(≈키보드) 채팅 입력칸에 포커스가 가면
+     body.kb-open + --app-vh(visualViewport.height) 를 적용해요
+   · CSS 가 하단 탭 바·상태 줄을 숨기고 상단 헤더를 압축하며 composer 아래 safe-area 여백을 없애
+     앱 컨테이너가 키보드 바로 위까지 딱 맞고 채팅 영역이 최대한 넓어져요 */
+const KB_MOBILE_MAX = 768;
+const KB_SHRINK_RATIO = 0.8;
+
+function setupKeyboardMode() {
+  const root = document.documentElement;
+  let focusedChat = false;
+  let shrunkSeen = false; // 이번 포커스 동안 visualViewport 가 줄어든 적 있는지(키보드가 실제로 올라왔는지)
+  let open = false;
+  let raf = 0;
+
+  const isChatField = (el) => {
+    if (!el || !el.tagName) return false;
+    const tag = el.tagName;
+    if (tag !== 'TEXTAREA' && tag !== 'INPUT') return false;
+    if (el.id === 'loungeInput' || el.id === 'chatInput' || el.id === 'watchInput') return true;
+    return !!(el.closest && el.closest('form.composer'));
+  };
+
+  /** 바닥을 보고 있던 창만 최신 메시지로 다시 맞춥니다 (읽던 위치는 건드리지 않음) */
+  const pinBottom = () => {
+    scrollStreams().forEach((st) => {
+      const el = st.box();
+      if (!el || !paneVisible(el)) return;
+      const stt = scrollStateOf(st.key);
+      if (stt.near) {
+        stt.unseen = 0;
+        el.scrollTop = latestTopOf(st.key, el, st.latest);
+      }
+    });
+    scrollStreams().forEach((st) => updateNewMsgBtn(st.key));
+  };
+
+  const update = () => {
+    raf = 0;
+    const vv = window.visualViewport;
+    const vh = vv ? vv.height : window.innerHeight;
+    const ih = window.innerHeight || vh || 0;
+    const mobile = (window.innerWidth || 0) <= KB_MOBILE_MAX;
+    const shrunk = !!vv && ih > 0 && vv.height < ih * KB_SHRINK_RATIO;
+    if (focusedChat && shrunk) shrunkSeen = true;
+    if (!focusedChat) shrunkSeen = false;
+    // 키보드가 내려갔는데 포커스만 남은 경우(shrunkSeen && !shrunk)엔 열림 모드를 풀어요
+    const focusOpen = focusedChat && !(shrunkSeen && !shrunk);
+    const next = mobile && (shrunk || focusOpen);
+    if (next) {
+      root.style.setProperty('--app-vh', `${Math.max(200, Math.round(vh || ih || 0))}px`);
+      document.body.classList.add('kb-open');
+    } else {
+      document.body.classList.remove('kb-open');
+      root.style.removeProperty('--app-vh');
+    }
+    if (next && !open) {
+      // 키보드·바 숨김으로 채팅 영역이 넓어진 직후: 바닥 근처를 보고 있었으면 최신 메시지로 다시 맞춤
+      requestAnimationFrame(pinBottom);
+      setTimeout(pinBottom, 120);
+      setTimeout(pinBottom, 300);
+    }
+    open = next;
+  };
+
+  const schedule = () => {
+    if (raf) return;
+    raf = requestAnimationFrame(update);
+  };
+
+  document.addEventListener('focusin', (e) => {
+    if (!isChatField(e.target)) return;
+    focusedChat = true;
+    schedule();
+  });
+  document.addEventListener('focusout', (e) => {
+    if (!isChatField(e.target)) return;
+    // 다른 채팅 입력칸으로 바로 옮겨가는 경우가 있어 잠깐 뒤 실제 포커스를 확인
+    setTimeout(() => {
+      focusedChat = isChatField(document.activeElement);
+      schedule();
+    }, 60);
+  });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', schedule);
+    window.visualViewport.addEventListener('scroll', schedule);
+  }
+  window.addEventListener('resize', schedule);
+  window.addEventListener('orientationchange', () => setTimeout(schedule, 150));
+  update();
 }
 
 function scheduleRender() {
@@ -2421,21 +2517,43 @@ function audienceAppRow(a) {
   </div>`;
 }
 
+/** 🍿 사회자 응원단 탭 상단 안내 — 기본은 한 줄 요약(접힘, 약 44px), 누르면 전용방 배지·설명·성별 범례·빠른 문구를 펼쳐요 */
+function hostWatchInfo(msgsCount) {
+  const open = !!S.hostWatchInfoOpen;
+  const toggle = `<button class="watch-info-toggle" type="button" data-act="toggle-host-watch-info" aria-expanded="${open}" aria-controls="hostWatchInfo">${open ? '접기 ▴' : '안내 ▾'}</button>`;
+  if (!open) {
+    return `<section class="pad watch-chat-head cheer-head is-collapsed">
+      <div class="host-watch-summary">
+        <h2 class="hwis-title">🍿 응원단 창</h2>
+        <span class="hwis-count">${msgsCount}개</span>
+        <span class="head-right">${loungeToolsHTML()}${toggle}</span>
+      </div>
+    </section>`;
+  }
+  return `<section class="pad watch-chat-head cheer-head">
+    <div class="watch-info-body host-watch-body" id="hostWatchInfo">
+      <div class="room-kind-row">
+        <span class="room-kind-badge cheer">🍿 응원단 전용방</span>
+        <span class="room-kind-sub">연한 민트 · 응원단끼리만</span>
+        ${toggle}
+      </div>
+      <div class="section-head lounge-head"><h2>🍿 응원단 창</h2><span class="head-right"><span class="muted">${msgsCount}개 · 응원단 전용</span>${loungeToolsHTML()}</span></div>
+      <p class="section-note">응원단은 <b>선수단 본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 응원단 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
+      ${genderLegend('', true)}
+      <div class="quick-row">
+        ${['🍿 응원단 여러분 환영합니다! 편하게 응원해 주세요', '곧 결과 발표! 응원단 여러분도 두근두근 ✨']
+          .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
+          .join('')}
+      </div>
+    </div>
+  </section>`;
+}
+
 function hostWatchView() {
   const watch = audienceWindow();
   const msgs = watch.msgs;
   const apps = sortedAudienceApps();
-  return `<section class="pad watch-chat-head cheer-head">
-    <div class="room-kind-row"><span class="room-kind-badge cheer">🍿 응원단 전용방</span><span class="room-kind-sub">연한 민트 · 응원단끼리만</span></div>
-    <div class="section-head lounge-head"><h2>🍿 응원단 창</h2><span class="head-right"><span class="muted" data-live="host-watch-count">${msgs.length}개 · 응원단 전용</span>${loungeToolsHTML()}</span></div>
-    <p class="section-note">응원단은 <b>선수단 본채팅방은 읽기만</b> 하고 여기서만 이야기해요. 여기서 보낸 말은 <b>🎤 사회자</b>로 표시돼요. <br>🕶 응원단 채팅에는 <b>공개 닉네임만</b> 보이고, 스레드 아이디는 사회자만 확인해요.</p>
-    ${genderLegend('', true)}
-    <div class="quick-row">
-      ${['🍿 응원단 여러분 환영합니다! 편하게 응원해 주세요', '곧 결과 발표! 응원단 여러분도 두근두근 ✨']
-        .map((t) => `<button class="chip" data-act="quick-ann" data-text="${esc(t)}">${esc(t)}</button>`)
-        .join('')}
-    </div>
-  </section>
+  return `<div class="host-watch-head-wrap" data-live="host-watch-head">${hostWatchInfo(msgs.length)}</div>
   <section class="msgs cheer-msgs" data-live="host-watch-msgs">
     ${loadMoreButton(watch.remain, 'audience')}
     ${msgs.length ? msgs.map((m) => audienceBubble(m)).join('') : emptyState('아직 응원단 대화가 없어요', '응원단 링크를 공유하면 여기에 바로 보여요')}</section>
@@ -4116,6 +4234,12 @@ function handleAction(act, el, e) {
       // 선수단 본채팅방(읽기 전용) 탭 상단 안내·성별 범례 접기/펼치기
       S.watchLoungeInfoOpen = !S.watchLoungeInfoOpen;
       saveInfoFlag(WATCH_LOUNGE_INFO_KEY, S.watchLoungeInfoOpen);
+      render();
+      break;
+    case 'toggle-host-watch-info':
+      // 사회자 🍿 응원단 탭 상단 안내(설명·성별 범례·빠른 문구) 접기/펼치기 — 기기 localStorage 에 기억
+      S.hostWatchInfoOpen = !S.hostWatchInfoOpen;
+      saveInfoFlag(HOST_WATCH_INFO_KEY, S.hostWatchInfoOpen);
       render();
       break;
     case 'watch-tab':

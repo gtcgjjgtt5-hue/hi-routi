@@ -3323,6 +3323,44 @@ p {
 .watch-info-body .age-legend {
   margin-bottom: 6px;
 }
+/* 사회자 🍿 응원단 탭 상단 안내 — 기본 접힘(약 44px 한 줄 바: 제목·개수·🔍🖼️·안내 ▾) */
+.host-watch-head-wrap {
+  flex: 0 0 auto;
+}
+.watch-chat-head.cheer-head.is-collapsed {
+  padding: 6px 14px;
+}
+.host-watch-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+}
+.host-watch-summary .hwis-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 400;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.host-watch-summary .hwis-count {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.host-watch-summary .head-right {
+  margin-left: auto;
+  gap: 6px;
+}
+.host-watch-body .age-legend {
+  margin-bottom: 12px;
+}
+.host-watch-body .quick-row {
+  padding-bottom: 4px;
+}
 .pane-msgs {
   flex: 1 1 auto;
   min-height: 0;
@@ -5208,5 +5246,126 @@ html.s11-app body.watching .phone {
   .wp-panel,
   .wp-backdrop {
     animation: none;
+  }
+}
+
+/* ============================================================
+   12기 — iOS 키보드 열림 모드 (body.kb-open, app.js setupKeyboardMode)
+   · 모바일(<=768px)에서 키보드가 올라오면(visualViewport 축소 또는 채팅 입력칸 포커스)
+     · 앱 컨테이너(.phone) 높이를 --app-vh(visualViewport.height)로 → 키보드 바로 위까지 딱 맞음
+     · 하단 탭 바(.tabs) · 상태 줄(.stage) 숨김, 상단 헤더(.topbar)는 한 줄로 압축
+     · composer 아래 safe-area 여백 제거 · 답장 미리보기 바는 한 줄 말줄임 초슬림
+   ============================================================ */
+@media (max-width: 768px) {
+  html.s11-app body.kb-open .app {
+    padding: 0;
+    align-items: stretch;
+  }
+  html.s11-app body.kb-open .phone,
+  html.s11-app body.watching.kb-open .phone {
+    height: var(--app-vh, var(--app-h, 100dvh));
+    max-width: 480px;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  /* 하단 탭 바 · 상태 줄(READY/대기중) 숨김 */
+  body.kb-open .tabs,
+  body.kb-open .stage {
+    display: none;
+  }
+  /* 상단 헤더는 한 줄 초슬림으로 압축 (safe-area-top 은 유지) */
+  body.kb-open .topbar {
+    padding: calc(env(safe-area-inset-top, 0px) + 1px) 12px 1px;
+    gap: 6px;
+  }
+  body.kb-open .topbar .brand {
+    gap: 4px;
+    min-width: 0;
+  }
+  body.kb-open .topbar .brand-mark {
+    font-size: 13px;
+  }
+  body.kb-open .topbar .brand-name {
+    font-size: 13px;
+    text-shadow: none;
+    white-space: nowrap;
+  }
+  body.kb-open .topbar .season-chip {
+    margin-left: 0;
+    padding: 1px 6px 2px;
+    font-size: 9px;
+  }
+  body.kb-open .topbar .badge.host,
+  body.kb-open .topbar .watch-tag {
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+  body.kb-open .topbar .topbar-dm {
+    padding: 2px 7px;
+    font-size: 10.5px;
+  }
+  body.kb-open .topbar .topbar-me {
+    min-width: 0;
+  }
+  /* composer 아래 safe-area 여백 제거 → 키보드 바로 위까지 붙임 */
+  body.kb-open .screen > .composer.footer-composer,
+  body.kb-open .composer {
+    padding-top: 6px;
+    padding-bottom: 0;
+  }
+  body.kb-open .composer .chat-input-multi {
+    min-height: 40px;
+  }
+  /* 답장 미리보기 바 — 한 줄 말줄임 초슬림 */
+  body.kb-open .composer-reply {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    padding: 3px 6px;
+    gap: 5px;
+    border-radius: 10px;
+    flex-wrap: nowrap;
+  }
+  body.kb-open .composer-reply .cr-icon {
+    width: 20px;
+    height: 20px;
+    font-size: 11px;
+  }
+  body.kb-open .composer-reply .cr-meta {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  body.kb-open .composer-reply .cr-meta b {
+    flex: 0 0 auto;
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  body.kb-open .composer-reply .cr-meta span {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  body.kb-open .composer-reply .team-chip {
+    flex: 0 0 auto;
+  }
+  body.kb-open .composer-reply .preview-x {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    font-size: 12px;
+    margin: 0;
   }
 }
