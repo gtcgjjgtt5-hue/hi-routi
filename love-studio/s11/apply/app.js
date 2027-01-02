@@ -17,7 +17,7 @@
      공개 저장소(data.js 등)에는 넣지 않습니다.
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=11';
+import { createStore } from '../js/store.js?v=12';
 import {
   AGE_BANDS,
   TEAMS,
@@ -27,7 +27,7 @@ import {
   teamInfoOf,
   normalizeTeam,
   teamBadgeHtml,
-} from '../js/data.js?v=13';
+} from '../js/data.js?v=14';
 
 const APPLY_PATH = 'applications'; // store.js ROOT(studio_s11) 아래 경로
 const PENDING_MSG = '신청서가 접수됐어요! 사회자가 확인 후 수락하면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요.';
@@ -231,7 +231,7 @@ function renderForm() {
     </section>
 
     <div class="apply-actions">
-      <button class="apply-submit" id="applySubmit" type="submit">💘 11기 신청서 보내기</button>
+      <button class="apply-submit" id="applySubmit" type="submit">💘 12기 신청서 보내기</button>
       <p class="apply-notice">보내면 사회자가 확인해요 · 수락되면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요</p>
     </div>
   </form>`;
@@ -479,7 +479,7 @@ async function onSubmit(e) {
     showFormError('신청서를 보내지 못했어요 · 잠시 뒤 다시 시도해 주세요');
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '💘 11기 신청서 보내기';
+      btn.textContent = '💘 12기 신청서 보내기';
     }
   } finally {
     submitting = false;

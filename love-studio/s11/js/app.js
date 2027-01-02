@@ -66,8 +66,8 @@ import {
   inviteText,
   inviteDmText,
   parseInviteCode,
-} from './data.js?v=13';
-import { createStore, demoTemplate } from './store.js?v=12';
+} from './data.js?v=14';
+import { createStore, demoTemplate } from './store.js?v=13';
 import {
   computeMatches,
   firstOnlyMatches,
@@ -80,7 +80,7 @@ import {
   finalPickOf,
   chosenRank,
   pairKey,
-} from './matching.js?v=12';
+} from './matching.js?v=13';
 
 /* ---------------- 작은 도구들 ---------------- */
 
@@ -774,7 +774,7 @@ function onParticipants(v) {
     Date.now() - S.joinedAt > 6000 &&
     !byId(S.me.pid)
   ) {
-    logoutWithNotice('11기 새로 시작됐어요. 다시 입장해 주세요 💘');
+    logoutWithNotice('12기 새로 시작됐어요. 다시 입장해 주세요 💘');
     return;
   }
   scheduleRender();
@@ -1658,7 +1658,7 @@ function render(opts = {}) {
 function loadingScreen() {
   return `<div class="loading">
     <div class="loading-heart">💘</div>
-    <p>사랑의 스튜디오 11기 준비 중...</p>
+    <p>사랑의 스튜디오 12기 준비 중...</p>
   </div>`;
 }
 
@@ -1720,14 +1720,14 @@ function entryScreen() {
 function startScreen(modeBadge) {
   return `<div class="entry">
     <div class="hero-photo"><img src="assets/hero.jpg" alt="사랑의 스튜디오 무대"></div>
-    <p class="entry-kicker">90년대 감성 소개팅 쇼 · <b>11기</b></p>
+    <p class="entry-kicker">90년대 감성 소개팅 쇼 · <b>12기</b></p>
     <h1 class="logo">사랑의<br><em>스튜디오</em></h1>
-    <p class="entry-sub">11기는 사회자 수락 후 보내드린 개인 링크로 입장해요<br>닉네임 옆 <b>색</b>으로 성별을 알아봐요</p>
+    <p class="entry-sub">12기는 사회자 수락 후 보내드린 개인 링크로 입장해요<br>닉네임 옆 <b>색</b>으로 성별을 알아봐요</p>
     ${genderLegend()}
     <div class="lock-notice" role="note">
-      <b>🔒 11기 입장 안내</b>
-      <p>11기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요</p>
-      <a class="btn primary block" href="apply/">📝 11기 신청서 쓰러 가기</a>
+      <b>🔒 12기 입장 안내</b>
+      <p>12기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요</p>
+      <a class="btn primary block" href="apply/">📝 12기 신청서 쓰러 가기</a>
     </div>
     <div class="entry-card ticket">
       <button class="btn primary block" data-act="entry-go-recover">🎟 승인 코드 · 번호 + PIN으로 입장</button>
@@ -1755,9 +1755,9 @@ function recoverScreen(modeBadge) {
       <span class="spacer"></span>
     </div>
     <div class="lock-notice" role="note">
-      <b>🔒 11기는 사회자 수락 후 입장해요</b>
-      <p>11기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요</p>
-      <a class="btn primary block" href="apply/">📝 11기 신청서 쓰러 가기</a>
+      <b>🔒 12기는 사회자 수락 후 입장해요</b>
+      <p>12기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요 · 아직 신청 전이면 신청서를 먼저 작성해 주세요</p>
+      <a class="btn primary block" href="apply/">📝 12기 신청서 쓰러 가기</a>
     </div>
     <p class="pin-guide">사회자가 수락하면서 보낸 <b>개인 입장 링크</b>를 누르거나, <b>번호 + 재입장 PIN</b>으로 바로 들어와요<br><small>같은 기기·브라우저는 자동으로 기억해요</small></p>
     <form class="code-form ticket" data-form="code" novalidate>
@@ -3092,7 +3092,7 @@ function controlView() {
   const pendingApps = pendingApplications();
   return `<section class="pad">
     <div class="card hero-card">
-      <div class="hero-top"><span class="mini-label">11기 진행</span><span class="stage-live"><i></i>${S.mode === 'demo' ? '체험' : 'LIVE'}</span></div>
+      <div class="hero-top"><span class="mini-label">12기 진행</span><span class="stage-live"><i></i>${S.mode === 'demo' ? '체험' : 'LIVE'}</span></div>
       <h2>${esc(r.label)}</h2>
       <p>${esc(r.desc)}</p>
       <div class="stat-row">
@@ -3105,7 +3105,7 @@ function controlView() {
     </div>
 
     <div class="card share-card">
-      <span class="mini-label">11기 신청서 링크 · DM으로 받은 신청서 확인</span>
+      <span class="mini-label">12기 신청서 링크 · DM으로 받은 신청서 확인</span>
       <code class="link-box">${esc(applyUrl())}</code>
       <div class="btn-row">
         <button class="btn small primary" data-act="copy-apply-url">📝 신청서 링크 복사</button>
@@ -3126,7 +3126,7 @@ function controlView() {
     <div class="card share-card">
       <span class="mini-label">입장 안내 링크 · 수락 후 개인 링크로 입장</span>
       <code class="link-box">${esc(liveUrl())}</code>
-      <p class="section-note" style="margin:6px 0 0">11기는 바로 입장하지 않아요 · 사회자가 신청서를 수락하면서 보내는 <b>개인 초대 링크 (code=번호-PIN)</b>로만 입장해요. 이 링크는 신청서·승인 코드 입장 화면으로 연결돼요.</p>
+      <p class="section-note" style="margin:6px 0 0">12기는 바로 입장하지 않아요 · 사회자가 신청서를 수락하면서 보내는 <b>개인 초대 링크 (code=번호-PIN)</b>로만 입장해요. 이 링크는 신청서·승인 코드 입장 화면으로 연결돼요.</p>
       <div class="btn-row">
         <button class="btn small" data-act="copy-live-url">🔗 링크 복사</button>
         <button class="btn small ghost" data-act="copy-live-text">📋 안내 문구 복사</button>
@@ -3207,7 +3207,7 @@ function rosterView() {
   const counts = ageCounts();
   return `<section class="pad">
     <div class="section-head">
-      <h2>11기 참가자</h2>
+      <h2>12기 참가자</h2>
       <span class="muted">남 ${MEN.length} · 여 ${WOMEN.length} · ${onlineCount()}명 접속</span>
     </div>
     <p class="section-note">사회자가 신청서를 <b>수락(번호 발급)</b>한 순서대로 번호가 붙어요. <b>PIN</b>은 재입장할 때 쓰는 번호예요. 카드의 <b>1:1</b>을 누르면 그 사람과의 대화가 열려요.</p>
@@ -3394,7 +3394,7 @@ function hostApplyView() {
   const filterBtn = (key, label) =>
     `<button class="filter-chip ${filter === key ? 'on' : ''}" data-act="apply-filter" data-filter="${key}" aria-pressed="${filter === key}">${label}</button>`;
   return `<section class="pad">
-    <div class="section-head"><h2>11기 신청서 접수</h2><span class="muted">대기 ${c.pending} · 수락 ${c.assigned} · 제외 ${c.rejected}</span></div>
+    <div class="section-head"><h2>12기 신청서 접수</h2><span class="muted">대기 ${c.pending} · 수락 ${c.assigned} · 제외 ${c.rejected}</span></div>
     <p class="section-note">신청서는 <code>status:"pending"</code>으로 접수돼요. 확인하고 <b>✅ 수락 (번호 발급)</b>을 누르면 그 성별의 다음 번호·PIN·<b>개인 초대 링크</b>가 만들어져요. <b>🚫 거절/제외</b>는 번호·PIN을 만들지 않아요. 스레드 아이디는 Firebase <code>studio_s11/</code>에만 저장돼요.</p>
     <div class="roster-tools">
       <button class="btn small primary" data-act="copy-apply-url">📝 신청서 링크 복사</button>
@@ -4325,7 +4325,7 @@ function handleAction(act, el, e) {
       copyText(myInfoText(S.me.pid), '내 번호+PIN 복사 완료');
       break;
     case 'copy-apply-url':
-      copyText(applyUrl(), '11기 신청서 링크 복사 완료');
+      copyText(applyUrl(), '12기 신청서 링크 복사 완료');
       break;
     case 'copy-watch-url':
       copyText(watchUrl(), '응원단 링크 복사 완료');
@@ -4862,7 +4862,7 @@ async function handleSubmit(kind, form) {
     // 현장 직접 입장 폼은 닫혔어요 — 신청서 + 사회자 수락(승인 코드)으로만 입장
     S.entry.step = 'recover';
     S.entry.error = '';
-    toast('11기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요');
+    toast('12기는 사회자 수락 후 받은 개인 입장 링크 또는 번호·PIN으로 입장해요');
     render();
     return;
   }
@@ -6220,7 +6220,7 @@ async function doReset() {
 
 function confirmResetAll() {
   openModal({
-    title: '11기 전체 리셋할까요?',
+    title: '12기 전체 리셋할까요?',
     body: '참가자 명단·번호·PIN, 신청서, 라운지 대화, 공지, 1:1 대화, 투표, 매칭방이 <b>모두</b> 사라지고 번호가 남자 1호·여자 1호부터 다시 시작해요.<br>되돌릴 수 없어요.',
     okText: '전체 리셋',
     danger: true,
@@ -6232,7 +6232,7 @@ async function doResetAll() {
   const paths = ['participants', 'applications', 'audience_applications', 'counters', 'lounge', 'announcements', 'votes', 'rooms', 'results', 'dm', 'roomChat', 'presence', 'audience'];
   for (const p of paths) await S.store.set(p, null);
   await S.store.update('status', { round: 'waiting', updatedAt: Date.now() });
-  toast('11기 전체 리셋했어요');
+  toast('12기 전체 리셋했어요');
 }
 
 function confirmDemoReset() {

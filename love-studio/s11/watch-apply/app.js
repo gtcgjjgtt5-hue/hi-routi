@@ -13,8 +13,8 @@
    · 비계정·닉네임만 적는 신청은 받지 않아요 (스레드 아이디 검증)
    ============================================================ */
 
-import { createStore } from '../js/store.js?v=12';
-import { AGE_BANDS, ageClassForBand, ageLabelForBand, TEAMS, teamInfoOf, teamBadgeHtml, normalizeTeam } from '../js/data.js?v=13';
+import { createStore } from '../js/store.js?v=13';
+import { AGE_BANDS, ageClassForBand, ageLabelForBand, TEAMS, teamInfoOf, teamBadgeHtml, normalizeTeam } from '../js/data.js?v=14';
 
 const APPLY_PATH = 'audience_applications'; // store.js ROOT(studio_s11) 아래 경로
 
@@ -450,7 +450,7 @@ function renderDone(rec) {
 
     <div class="watch-link-row">
       <a class="btn primary" href="../?live=1&watch=1">🍿 지금 응원단으로 입장</a>
-      <a class="btn ghost" href="../">💘 사랑의 스튜디오 11기 보러 가기</a>
+      <a class="btn ghost" href="../">💘 사랑의 스튜디오 12기 보러 가기</a>
     </div>
     <code class="watch-link-code">${esc(`${location.origin}${location.pathname.replace(/watch-apply\/index\.html?$|watch-apply\/?$/, '')}?live=1&watch=1`)}</code>
 

@@ -19,7 +19,7 @@ import {
   teamOf,
   sexColorOf,
   sexInkOf,
-} from './data.js?v=13';
+} from './data.js?v=14';
 
 /**
  * 2부 첫인상 '1지망↔1지망' 상호 선택만 계산 — 사회자가 2부(r2)에 1:1 방을 열 때 씁니다.

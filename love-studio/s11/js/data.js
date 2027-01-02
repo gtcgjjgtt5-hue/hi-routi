@@ -14,8 +14,8 @@
 
 export const APP_TITLE = '사랑의 스튜디오';
 export const SEASON_NO = 11;
-export const SEASON_NAME = '11기';
-export const SEASON_LABEL = '11기';
+export const SEASON_NAME = '12기';
+export const SEASON_LABEL = '12기';
 export const SEASON_HINT = '90년대 감성 소개팅 쇼';
 
 /* 사회자 비밀번호 — 평문은 저장하지 않아요 (config.js 의 hostPinSalt · hostPinHash 로만 확인) */
@@ -351,7 +351,7 @@ export function liveUrl() {
 
 /** 스레드·카톡에 붙여넣는 안내 문구 */
 export function liveInviteText() {
-  return `💘 사랑의 스튜디오 11기\n11기는 사회자 수락 후 받은 개인 입장 링크나 번호·PIN으로 입장해요\n아직 신청 전이면 신청서를 먼저 써 주세요\n${applyUrl()}\n\n남자 하늘 · 여자 핑크`;
+  return `💘 사랑의 스튜디오 12기\n12기는 사회자 수락 후 받은 개인 입장 링크나 번호·PIN으로 입장해요\n아직 신청 전이면 신청서를 먼저 써 주세요\n${applyUrl()}\n\n남자 하늘 · 여자 핑크`;
 }
 
 /** 11기 신청서 링크 — /love-studio/s11/apply/ */
@@ -361,7 +361,7 @@ export function applyUrl() {
 
 /** 신청서를 DM·스레드에 보낼 때 쓰는 문구 */
 export function applyInviteText() {
-  return `💘 사랑의 스튜디오 11기\n관심 있으면 아래 신청서 한 장만 써 주세요! 나이 제한 없어요 🙂\n${applyUrl()}\n\n신청서를 보내면 사회자가 확인 후 수락해요 · 수락되면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요`;
+  return `💘 사랑의 스튜디오 12기\n관심 있으면 아래 신청서 한 장만 써 주세요! 나이 제한 없어요 🙂\n${applyUrl()}\n\n신청서를 보내면 사회자가 확인 후 수락해요 · 수락되면 번호(남자 N호·여자 N호)와 입장 코드·링크를 보내드려요`;
 }
 
 /* ---------------- 응원단(방청객) 창 ----------------
@@ -373,7 +373,7 @@ export function watchUrl() {
 }
 
 export function watchInviteText() {
-  return `🍿 사랑의 스튜디오 11기 응원단 창\n본채팅방은 읽기만, 응원단끼리 따로 수다 떨 수 있어요!\n스레드 아이디는 본인 확인용(비공개) · 채팅방엔 원하는 새 닉네임만 보여요\n${watchUrl()}`;
+  return `🍿 사랑의 스튜디오 12기 응원단 창\n본채팅방은 읽기만, 응원단끼리 따로 수다 떨 수 있어요!\n스레드 아이디는 본인 확인용(비공개) · 채팅방엔 원하는 새 닉네임만 보여요\n${watchUrl()}`;
 }
 
 /** 방청(응원단) 신청서 링크 — /love-studio/s11/watch-apply/ */
@@ -382,7 +382,7 @@ export function watchApplyUrl() {
 }
 
 export function watchApplyInviteText() {
-  return `🍿 사랑의 스튜디오 11기 방청 신청서\n스레드 아이디는 본인 확인용으로만 받고 채팅방엔 절대 공개되지 않아요 · 원하는 새 닉네임으로 편하게 참여하세요\n관심 있으면 아래 방청 신청서 한 장만 써 주세요\n${watchApplyUrl()}`;
+  return `🍿 사랑의 스튜디오 12기 방청 신청서\n스레드 아이디는 본인 확인용으로만 받고 채팅방엔 절대 공개되지 않아요 · 원하는 새 닉네임으로 편하게 참여하세요\n관심 있으면 아래 방청 신청서 한 장만 써 주세요\n${watchApplyUrl()}`;
 }
 
 /* ---------------- 초대 코드 (?live=1&code=m1-1460) ----------------
@@ -423,7 +423,7 @@ export function inviteDmText(id) {
   const p = byId(id);
   if (!p) return '';
   const at = p.handle ? `@${p.handle} ` : '';
-  return `${at}💘 사랑의 스튜디오 11기\n${nameOf(id)} (${ageLabelOf(id)})로 번호 배정됐어요!\n아래 링크로 바로 입장하면 돼요 (재입장 PIN ${p.pin})\n${inviteUrl(id)}`;
+  return `${at}💘 사랑의 스튜디오 12기\n${nameOf(id)} (${ageLabelOf(id)})로 번호 배정됐어요!\n아래 링크로 바로 입장하면 돼요 (재입장 PIN ${p.pin})\n${inviteUrl(id)}`;
 }
 
 /* ---------------- 프로필 도우미 ---------------- */
