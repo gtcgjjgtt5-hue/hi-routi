@@ -1303,20 +1303,31 @@ function setupViewport() {
   apply();
 }
 
-/* ---------------- iOS 키보드 열림 모드 (body.kb-open) ----------------
-   · 모바일(<=768px)에서 visualViewport 가 눈에 띄게 줄어들거나(≈키보드) 채팅 입력칸에 포커스가 가면
-     body.kb-open + --app-vh(visualViewport.height) 를 적용해요
+/* ---------------- 키보드 열림 모드 (body.kb-open) ----------------
+   · 모바일(<=768px)에서 visualViewport 가 눈에 띄게 줄거나 레이아웃 뷰포트가 줄거나(≈키보드)
+     채팅 입력칸에 포커스가 가면 body.kb-open 을 켜요
+   · 키보드 방식이 두 가지라 각각 빈 여백 0px 로 맞춰요:
+     1) resizes-content (안드로이드 크롬·삼성 인터넷, viewport interactive-widget=resizes-content)
+        → 레이아웃 뷰포트가 이미 키보드 위까지 줄어듦: body.kb-fill, .phone 을 fixed top/bottom 0 으로
+          화면 100% 채움 (픽셀 높이를 따로 주지 않아 이중 차감·낡은 높이가 없음)
+     2) overlay (iOS Safari · resizes-visual 안드로이드)
+        → 레이아웃 뷰포트는 그대로고 visualViewport 만 줄어듦: body.kb-overlay,
+          .phone 을 top: vv.offsetTop / height: vv.height 로 보이는 사각형에 딱 고정
    · CSS 가 하단 탭 바·상태 줄을 숨기고 상단 헤더를 압축하며 composer 아래 safe-area 여백을 없애
      앱 컨테이너가 키보드 바로 위까지 딱 맞고 채팅 영역이 최대한 넓어져요 */
 const KB_MOBILE_MAX = 768;
 const KB_SHRINK_RATIO = 0.8;
+const KB_VIEWPORT_EPS = 20; // 레이아웃 뷰포트와 visualViewport 높이가 같은 것으로 보는 오차(px)
+const KB_SETTLE_MS = [100, 250, 500, 800]; // 키보드 슬라이드 애니메이션이 끝난 뒤 높이를 다시 확인
 
 function setupKeyboardMode() {
   const root = document.documentElement;
   let focusedChat = false;
-  let shrunkSeen = false; // 이번 포커스 동안 visualViewport 가 줄어든 적 있는지(키보드가 실제로 올라왔는지)
+  let shrunkSeen = false; // 이번 포커스 동안 키보드가 실제로 올라온 적 있는지
   let open = false;
   let raf = 0;
+  let fullH = 0; // 키보드가 없을 때의 레이아웃 뷰포트 높이(innerHeight) 기준값
+  const settleTimers = new Set();
 
   const isChatField = (el) => {
     if (!el || !el.tagName) return false;
@@ -1340,24 +1351,54 @@ function setupKeyboardMode() {
     scrollStreams().forEach((st) => updateNewMsgBtn(st.key));
   };
 
+  /** 지금 눈에 보이는 영역 계산 — 레이아웃·비주얼 뷰포트를 비교해 어느 키보드 방식인지 판별 */
+  const metrics = () => {
+    const vv = window.visualViewport;
+    const ih = Math.round(window.innerHeight || document.documentElement.clientHeight || 0);
+    const vh = Math.round((vv ? vv.height : ih) || ih || 0);
+    const vtop = vv && typeof vv.offsetTop === 'number' ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    // 레이아웃 뷰포트 자체가 키보드 위까지 줄었는지 (resizes-content: 안드로이드 크롬·삼성 인터넷)
+    const layoutShrank = fullH > 0 && ih > 0 && ih < fullH - KB_VIEWPORT_EPS;
+    // 레이아웃 뷰포트는 그대로인데 visualViewport 만 작다 (오버레이 키보드: iOS Safari·resizes-visual)
+    const overlay = ih > 0 && vh < ih - KB_VIEWPORT_EPS && !layoutShrank;
+    return { ih, vh, vtop, overlay, layoutShrank };
+  };
+
   const update = () => {
     raf = 0;
-    const vv = window.visualViewport;
-    const vh = vv ? vv.height : window.innerHeight;
-    const ih = window.innerHeight || vh || 0;
+    const { ih, vh, vtop, overlay, layoutShrank } = metrics();
+    // 키보드가 없는 상태의 레이아웃 뷰포트 높이를 기준값으로 기억 (회전하면 초기화해서 다시 측정)
+    if (ih > 0 && Math.abs(ih - vh) <= KB_VIEWPORT_EPS && (fullH === 0 || (!focusedChat && ih > fullH))) {
+      fullH = ih;
+    }
+
     const mobile = (window.innerWidth || 0) <= KB_MOBILE_MAX;
-    const shrunk = !!vv && ih > 0 && vv.height < ih * KB_SHRINK_RATIO;
+    const shrunk =
+      (!!window.visualViewport && ih > 0 && vh < ih * KB_SHRINK_RATIO) || layoutShrank;
     if (focusedChat && shrunk) shrunkSeen = true;
     if (!focusedChat) shrunkSeen = false;
     // 키보드가 내려갔는데 포커스만 남은 경우(shrunkSeen && !shrunk)엔 열림 모드를 풀어요
     const focusOpen = focusedChat && !(shrunkSeen && !shrunk);
     const next = mobile && (shrunk || focusOpen);
+    const body = document.body;
     if (next) {
-      root.style.setProperty('--app-vh', `${Math.max(200, Math.round(vh || ih || 0))}px`);
-      document.body.classList.add('kb-open');
+      body.classList.add('kb-open');
+      body.classList.toggle('kb-overlay', overlay);
+      body.classList.toggle('kb-fill', !overlay);
+      if (overlay) {
+        // visualViewport 사각형에 정확히 고정 (레이아웃 뷰포트 기준 top = vv.offsetTop)
+        root.style.setProperty('--app-vh', `${Math.max(200, vh || ih)}px`);
+        root.style.setProperty('--app-vtop', `${vtop}px`);
+      } else {
+        // 레이아웃 뷰포트가 이미 키보드 위까지 줄어 있음 → CSS fixed top/bottom 0 으로 100% 채움
+        // (vv.height 가 더 작게 잘못 보고돼도 픽셀 높이를 쓰지 않아 이중 차감이 없어요)
+        root.style.removeProperty('--app-vh');
+        root.style.removeProperty('--app-vtop');
+      }
     } else {
-      document.body.classList.remove('kb-open');
+      body.classList.remove('kb-open', 'kb-overlay', 'kb-fill');
       root.style.removeProperty('--app-vh');
+      root.style.removeProperty('--app-vtop');
     }
     if (next && !open) {
       // 키보드·바 숨김으로 채팅 영역이 넓어진 직후: 바닥 근처를 보고 있었으면 최신 메시지로 다시 맞춤
@@ -1373,10 +1414,23 @@ function setupKeyboardMode() {
     raf = requestAnimationFrame(update);
   };
 
+  /** 키보드 애니메이션 중간 높이가 늦게 도착하는 기기(안드로이드·삼성 인터넷)까지 다시 확인 */
+  const settleChecks = () => {
+    settleTimers.forEach((t) => clearTimeout(t));
+    settleTimers.clear();
+    KB_SETTLE_MS.forEach((ms) => {
+      const t = setTimeout(() => {
+        settleTimers.delete(t);
+        update();
+      }, ms);
+    });
+  };
+
   document.addEventListener('focusin', (e) => {
     if (!isChatField(e.target)) return;
     focusedChat = true;
     schedule();
+    settleChecks();
   });
   document.addEventListener('focusout', (e) => {
     if (!isChatField(e.target)) return;
@@ -1385,6 +1439,7 @@ function setupKeyboardMode() {
       focusedChat = isChatField(document.activeElement);
       schedule();
     }, 60);
+    settleChecks();
   });
 
   if (window.visualViewport) {
@@ -1392,7 +1447,13 @@ function setupKeyboardMode() {
     window.visualViewport.addEventListener('scroll', schedule);
   }
   window.addEventListener('resize', schedule);
-  window.addEventListener('orientationchange', () => setTimeout(schedule, 150));
+  window.addEventListener('orientationchange', () => {
+    fullH = 0;
+    setTimeout(() => {
+      update();
+      settleChecks();
+    }, 150);
+  });
   update();
 }
 

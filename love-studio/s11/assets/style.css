@@ -5261,13 +5261,36 @@ html.s11-app body.watching .phone {
     padding: 0;
     align-items: stretch;
   }
+  /* 바탕도 크림색 — 혹시 생기는 서브픽셀 틈에도 줄무늬 body 배경이 비치지 않게 */
+  html.s11-app body.kb-open {
+    background: var(--cream);
+  }
+  /* 기본(kb-fill): 브라우저가 레이아웃 뷰포트를 이미 키보드 위까지 줄인 경우(안드로이드 크롬·삼성 인터넷
+     resizes-content) → 보이는 화면을 fixed top/bottom 0 으로 100% 채워요.
+     픽셀 높이를 따로 주지 않아 이중 차감·낡은 높이로 인한 빈 여백이 없어요 */
   html.s11-app body.kb-open .phone,
   html.s11-app body.watching.kb-open .phone {
-    height: var(--app-vh, var(--app-h, 100dvh));
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
     max-width: 480px;
+    height: auto;
+    margin: 0 auto;
     border: none;
     border-radius: 0;
     box-shadow: none;
+  }
+  /* 오버레이 키보드(kb-overlay): 레이아웃 뷰포트는 그대로고 visualViewport 만 줄어든 경우
+     (iOS Safari · resizes-visual 안드로이드) → 보이는 사각형(top = vv.offsetTop, height = vv.height)에
+     딱 고정해요 */
+  html.s11-app body.kb-open.kb-overlay .phone,
+  html.s11-app body.watching.kb-open.kb-overlay .phone {
+    bottom: auto;
+    top: var(--app-vtop, 0px);
+    height: var(--app-vh, var(--app-h, 100dvh));
   }
   /* 하단 탭 바 · 상태 줄(READY/대기중) 숨김 */
   body.kb-open .tabs,
